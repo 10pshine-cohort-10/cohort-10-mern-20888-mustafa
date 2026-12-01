@@ -1,14 +1,30 @@
 import { z } from 'zod';
+import { sanitizeRichText } from '../utils/sanitize';
+
+export const MAX_NOTE_TITLE_LENGTH = 200;
+export const MAX_NOTE_CONTENT_LENGTH = 50_000;
 
 export const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid note id');
+
+const sanitizedContentSchema = z
+  .string()
+  .max(
+    MAX_NOTE_CONTENT_LENGTH,
+    `Content must be at most ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters`,
+  )
+  .transform((value: string): string => sanitizeRichText(value))
+  .refine(
+    (sanitized: string): boolean => sanitized.length <= MAX_NOTE_CONTENT_LENGTH,
+    `Content must be at most ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters after sanitization`,
+  );
 
 export const createNoteSchema = z.strictObject({
   title: z
     .string()
     .trim()
     .min(1, 'Title is required')
-    .max(200, 'Title must be at most 200 characters'),
-  content: z.string().max(50_000, 'Content must be at most 50,000 characters').default(''),
+    .max(MAX_NOTE_TITLE_LENGTH, `Title must be at most ${MAX_NOTE_TITLE_LENGTH} characters`),
+  content: sanitizedContentSchema.default(''),
 });
 
 export const updateNoteSchema = z
@@ -17,9 +33,9 @@ export const updateNoteSchema = z
       .string()
       .trim()
       .min(1, 'Title cannot be empty')
-      .max(200, 'Title must be at most 200 characters')
+      .max(MAX_NOTE_TITLE_LENGTH, `Title must be at most ${MAX_NOTE_TITLE_LENGTH} characters`)
       .optional(),
-    content: z.string().max(50_000, 'Content must be at most 50,000 characters').optional(),
+    content: sanitizedContentSchema.optional(),
   })
   .refine((data) => data.title !== undefined || data.content !== undefined, {
     message: 'Provide a title or content to update',

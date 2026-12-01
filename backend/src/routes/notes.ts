@@ -11,7 +11,7 @@ import {
   updateNoteSchema,
 } from '../schemas/notes';
 import { AppError } from '../utils/AppError';
-import { sanitizeRichText, toNoteResponse } from '../utils/sanitize';
+import { toNoteResponse } from '../utils/sanitize';
 
 export const notesRouter = Router();
 
@@ -46,7 +46,7 @@ notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
     const note = await Note.create({
       userId: user.id,
       title,
-      content: sanitizeRichText(content),
+      content,
     });
 
     res.status(201).json({
@@ -117,7 +117,7 @@ notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => 
 
   const updates: { title?: string; content?: string } = {};
   if (title !== undefined) updates.title = title;
-  if (content !== undefined) updates.content = sanitizeRichText(content);
+  if (content !== undefined) updates.content = content;
 
   try {
     const note = await Note.findOneAndUpdate(
