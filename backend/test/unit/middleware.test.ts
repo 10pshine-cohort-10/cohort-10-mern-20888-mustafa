@@ -164,7 +164,7 @@ describe('Unit: middleware (notFound, errorHandler, requireAuth, rateLimit)', ()
       await expectUnauthorized(token);
 
       findStub.onSecondCall().rejects(new Error('mongo connection lost'));
-      const req = { cookies: { [COOKIE_NAME]: token } } as Request;
+      const req = { cookies: { [COOKIE_NAME]: token } } as unknown as Request;
       const res = createMockResponse();
       const next = sinon.spy() as sinon.SinonSpy & NextFunction;
 
@@ -187,7 +187,7 @@ describe('Unit: middleware (notFound, errorHandler, requireAuth, rateLimit)', ()
         createdAt: now,
       } as never);
 
-      const req = { cookies: { [COOKIE_NAME]: signToken(validId) } } as Request;
+      const req = { cookies: { [COOKIE_NAME]: signToken(validId) } } as unknown as Request;
       const res = createMockResponse();
       const next = sinon.spy() as sinon.SinonSpy & NextFunction;
 
