@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { httpLogger } from './middleware/httpLogger';
 import { notFound } from './middleware/notFound';
 import { authRouter } from './routes/auth';
+import { notesRouter } from './routes/notes';
 
 export const app = express();
 
@@ -21,6 +22,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/notes', notesRouter);
 
 app.use(notFound);
 app.use(errorHandler);

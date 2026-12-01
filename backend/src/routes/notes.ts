@@ -1,0 +1,159 @@
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { Error as MongooseError } from 'mongoose';
+import type { z } from 'zod';
+import { getAuthUser, requireAuth } from '../middleware/requireAuth';
+import { Note } from '../models/Note';
+import {
+  createNoteSchema,
+  listNotesQuerySchema,
+  objectIdSchema,
+  updateNoteSchema,
+} from '../schemas/notes';
+import { AppError } from '../utils/AppError';
+import { sanitizeRichText, toNoteResponse } from '../utils/sanitize';
+
+export const notesRouter = Router();
+
+notesRouter.use(requireAuth);
+
+function parseWithSchema<T>(schema: z.ZodType<T>, input: unknown, fallbackMessage?: string): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    const message =
+      fallbackMessage ?? [...new Set(parsed.error.issues.map((issue) => issue.message))].join('. ');
+    throw new AppError(400, message);
+  }
+  return parsed.data;
+}
+
+function parseNoteId(rawId: unknown): string {
+  return parseWithSchema(objectIdSchema, rawId, 'Invalid note id');
+}
+
+function handleNoteDbError(error: unknown): never {
+  if (error instanceof MongooseError.CastError) {
+    throw new AppError(400, 'Invalid note id');
+  }
+  throw error;
+}
+
+notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
+  const { title, content } = parseWithSchema(createNoteSchema, req.body);
+  const user = getAuthUser(res);
+
+  try {
+    const note = await Note.create({
+      userId: user.id,
+      title,
+      content: sanitizeRichText(content),
+    });
+
+    res.status(201).json({
+      status: 'success',
+      data: { note: toNoteResponse(note) },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
+  const { page, limit } = parseWithSchema(listNotesQuerySchema, req.query);
+  const user = getAuthUser(res);
+  const skip = (page - 1) * limit;
+
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    const [notes, total] = await Promise.all([
+      Note.find({ userId: user.id })
+        .sort({ updatedAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Note.countDocuments({ userId: user.id }),
+    ]);
+
+    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        notes: notes.map(toNoteResponse),
+        pagination: { page, limit, total, totalPages },
+      },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
+  const noteId = parseNoteId(req.params.id);
+  const user = getAuthUser(res);
+
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    const note = await Note.findOne({ _id: noteId, userId: user.id }).lean();
+    if (!note) {
+      throw new AppError(404, 'Note not found');
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: { note: toNoteResponse(note) },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => {
+  const noteId = parseNoteId(req.params.id);
+  const { title, content } = parseWithSchema(updateNoteSchema, req.body);
+  const user = getAuthUser(res);
+
+  const updates: { title?: string; content?: string } = {};
+  if (title !== undefined) updates.title = title;
+  if (content !== undefined) updates.content = sanitizeRichText(content);
+
+  try {
+    const note = await Note.findOneAndUpdate(
+      { _id: noteId, userId: user.id },
+      { $set: updates },
+      { returnDocument: 'after', runValidators: true },
+    ).lean();
+
+    if (!note) {
+      throw new AppError(404, 'Note not found');
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: { note: toNoteResponse(note) },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.delete('/:id', async (req: Request, res: Response): Promise<void> => {
+  const noteId = parseNoteId(req.params.id);
+  const user = getAuthUser(res);
+
+  try {
+    const note = await Note.findOneAndDelete({ _id: noteId, userId: user.id }).lean();
+    if (!note) {
+      throw new AppError(404, 'Note not found');
+    }
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Note deleted',
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
