@@ -135,71 +135,86 @@ describe('Unit: middleware (notFound, errorHandler, requireAuth, rateLimit)', ()
     }
 
     it('rejects missing, malformed, wrong-alg, expired, or non-ObjectId-sub tokens', async () => {
-      await expectUnauthorized(undefined);
-      await expectUnauthorized('');
-      await expectUnauthorized('not-a-jwt');
-      await expectUnauthorized(
-        jwt.sign({}, 'wrong-secret-at-least-32-characters-long', {
-          algorithm: 'HS256',
-          subject: validId,
-        }),
-      );
-      await expectUnauthorized(
-        jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS384', subject: validId }),
-      );
-      await expectUnauthorized(jwt.sign({}, '', { algorithm: 'none', subject: validId }));
-      await expectUnauthorized(
-        jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS256', subject: validId, expiresIn: -10 }),
-      );
-      await expectUnauthorized(jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS256' }));
-      await expectUnauthorized(
-        jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS256', subject: 'not-24-hex' }),
-      );
+      try {
+        await expectUnauthorized(undefined);
+        await expectUnauthorized('');
+        await expectUnauthorized('not-a-jwt');
+        await expectUnauthorized(
+          jwt.sign({}, 'wrong-secret-at-least-32-characters-long', {
+            algorithm: 'HS256',
+            subject: validId,
+          }),
+        );
+        await expectUnauthorized(
+          jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS384', subject: validId }),
+        );
+        await expectUnauthorized(jwt.sign({}, '', { algorithm: 'none', subject: validId }));
+        await expectUnauthorized(
+          jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS256', subject: validId, expiresIn: -10 }),
+        );
+        await expectUnauthorized(jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS256' }));
+        await expectUnauthorized(
+          jwt.sign({}, env.JWT_SECRET, { algorithm: 'HS256', subject: 'not-24-hex' }),
+        );
+      } catch (error: unknown) {
+        throw new Error('Invalid-token requireAuth test failed', { cause: error });
+      }
     });
 
     it('rejects deleted users with 401 and propagates database failures', async () => {
-      const token = signToken(validId);
-      const findStub = sinon.stub(User, 'findById');
-      findStub.onFirstCall().resolves(null);
-      await expectUnauthorized(token);
-
-      findStub.onSecondCall().rejects(new Error('mongo connection lost'));
-      const req = { cookies: { [COOKIE_NAME]: token } } as unknown as Request;
-      const res = createMockResponse();
-      const next = sinon.spy() as sinon.SinonSpy & NextFunction;
-
       try {
-        await requireAuth(req, res as unknown as Response, next);
-        expect.fail('Expected database error to propagate');
+        const token = signToken(validId);
+        const findStub = sinon.stub(User, 'findById');
+        findStub.onFirstCall().resolves(null);
+        await expectUnauthorized(token);
+        expect(findStub.firstCall.calledWithExactly(validId)).to.equal(true);
+
+        findStub.onSecondCall().rejects(new Error('mongo connection lost'));
+        const req = { cookies: { [COOKIE_NAME]: token } } as unknown as Request;
+        const res = createMockResponse();
+        const next = sinon.spy() as sinon.SinonSpy & NextFunction;
+
+        let caughtError: unknown;
+        try {
+          await requireAuth(req, res as unknown as Response, next);
+        } catch (error: unknown) {
+          caughtError = error;
+        }
+        expect(caughtError).to.be.an.instanceOf(Error);
+        expect(caughtError).to.not.be.an.instanceOf(AppError);
+        expect((caughtError as Error).message).to.equal('mongo connection lost');
       } catch (error: unknown) {
-        expect(error).to.be.an.instanceOf(Error);
-        expect(error).to.not.be.an.instanceOf(AppError);
-        expect((error as Error).message).to.equal('mongo connection lost');
+        throw new Error('Deleted-user/DB-failure requireAuth test failed', { cause: error });
       }
     });
 
     it('attaches authenticated user to res.locals and calls next for valid tokens', async () => {
-      const now = new Date();
-      sinon.stub(User, 'findById').resolves({
-        id: validId,
-        username: 'mustafa_10',
-        email: 'mustafa@example.com',
-        createdAt: now,
-      } as never);
+      try {
+        const now = new Date();
+        const findStub = sinon.stub(User, 'findById').resolves({
+          id: validId,
+          username: 'mustafa_10',
+          email: 'mustafa@example.com',
+          createdAt: now,
+        } as never);
 
-      const req = { cookies: { [COOKIE_NAME]: signToken(validId) } } as unknown as Request;
-      const res = createMockResponse();
-      const next = sinon.spy() as sinon.SinonSpy & NextFunction;
+        const req = { cookies: { [COOKIE_NAME]: signToken(validId) } } as unknown as Request;
+        const res = createMockResponse();
+        const next = sinon.spy() as sinon.SinonSpy & NextFunction;
 
-      await requireAuth(req, res as unknown as Response, next);
+        await requireAuth(req, res as unknown as Response, next);
 
-      expect(next.calledOnce).to.equal(true);
-      expect(res.locals.user).to.deep.equal({
-        id: validId,
-        username: 'mustafa_10',
-        email: 'mustafa@example.com',
-        createdAt: now,
-      });
+        expect(findStub.calledOnceWithExactly(validId)).to.equal(true);
+        expect(next.calledOnce).to.equal(true);
+        expect(res.locals.user).to.deep.equal({
+          id: validId,
+          username: 'mustafa_10',
+          email: 'mustafa@example.com',
+          createdAt: now,
+        });
+      } catch (error: unknown) {
+        throw new Error('Valid-token requireAuth test failed', { cause: error });
+      }
     });
   });
 
@@ -259,6 +274,8 @@ describe('Unit: middleware (notFound, errorHandler, requireAuth, rateLimit)', ()
         expect((await request(miniApp).post('/signup')).status).to.equal(201);
         const blockedSignup = await request(miniApp).post('/signup');
         expect(blockedSignup.status).to.equal(429);
+      } catch (error: unknown) {
+        throw new Error('Rate-limit middleware test failed', { cause: error });
       } finally {
         if (prevLoginMax === undefined) delete process.env.RATE_LIMIT_LOGIN_MAX;
         else process.env.RATE_LIMIT_LOGIN_MAX = prevLoginMax;
