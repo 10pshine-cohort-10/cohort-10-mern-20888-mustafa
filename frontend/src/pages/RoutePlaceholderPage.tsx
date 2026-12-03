@@ -60,7 +60,7 @@ export function RoutePlaceholderPage({
   };
 
   return (
-    <section className="card">
+    <section className="card card--taped card--tilted">
       <h1 className="card-title">{title}</h1>
       <p className="card-subtitle">{description}</p>
       {showHealthCheck && (
@@ -80,7 +80,7 @@ export function RoutePlaceholderPage({
           </span>
           <button
             type="button"
-            className="btn"
+            className="btn btn-primary"
             disabled={health.status === 'loading'}
             onClick={() => {
               void handleRecheck();

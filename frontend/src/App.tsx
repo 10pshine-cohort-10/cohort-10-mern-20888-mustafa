@@ -12,8 +12,8 @@ export function App(): ReactElement {
             path="/"
             element={
               <RoutePlaceholderPage
-                title="Cohort Notes Workspace"
-                description="Frontend shell is ready. Sign in or create an account to manage your private notes."
+                title="Paper Notes"
+                description="Your thoughts, written beautifully. Sign in or create an account to keep your private journal."
                 showHealthCheck
               />
             }
