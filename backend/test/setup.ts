@@ -26,7 +26,11 @@ function assertSafeTestDatabase(): void {
 async function clearTestCollections(): Promise<void> {
   assertSafeTestDatabase();
   const collections = Object.values(mongoose.connection.collections);
-  await Promise.all(collections.map((collection) => collection.deleteMany({})));
+  try {
+    await Promise.all(collections.map((collection) => collection.deleteMany({})));
+  } catch (error: unknown) {
+    throw new Error('Failed to clear test collections', { cause: error });
+  }
 }
 
 export const mochaHooks = {
