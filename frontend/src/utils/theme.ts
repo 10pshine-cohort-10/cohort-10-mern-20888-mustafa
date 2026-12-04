@@ -27,6 +27,7 @@ export function getPreferredTheme(): ThemeMode {
   return 'light';
 }
 
+// Keep in sync with the inline theme script in index.html.
 export function resolveInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') {
     return 'light';
