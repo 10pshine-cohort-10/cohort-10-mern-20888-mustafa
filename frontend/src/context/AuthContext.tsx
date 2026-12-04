@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -11,29 +9,13 @@ import {
 } from 'react';
 import { ApiError, apiRequest } from '../services/api';
 import type { ApiMessageResponse, ApiSuccessResponse, AuthUser } from '../types/api';
-
-export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
-
-export interface LoginInput {
-  email: string;
-  password: string;
-}
-
-export interface SignupInput {
-  username: string;
-  email: string;
-  password: string;
-}
-
-export interface AuthContextValue {
-  user: AuthUser | null;
-  status: AuthStatus;
-  login: (input: LoginInput) => Promise<AuthUser>;
-  signup: (input: SignupInput) => Promise<AuthUser>;
-  logout: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+import {
+  AuthContext,
+  type AuthContextValue,
+  type AuthStatus,
+  type LoginInput,
+  type SignupInput,
+} from './authContext';
 
 interface AuthUserPayload {
   user: AuthUser;
@@ -135,12 +117,4 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return ctx;
 }

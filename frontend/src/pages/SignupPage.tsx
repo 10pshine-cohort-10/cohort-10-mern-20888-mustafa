@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import {
   areAllRulesPassed,

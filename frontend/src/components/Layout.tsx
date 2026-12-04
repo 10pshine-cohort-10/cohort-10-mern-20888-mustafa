@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { ThemeToggle } from './ThemeToggle';
 
 export interface LayoutProps {
