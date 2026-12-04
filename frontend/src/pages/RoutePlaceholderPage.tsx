@@ -66,6 +66,7 @@ export function RoutePlaceholderPage({
       {showHealthCheck && (
         <div className="status-row">
           <span
+            role="status"
             className={`status-pill ${
               health.status === 'ok'
                 ? 'status-pill--ok'
