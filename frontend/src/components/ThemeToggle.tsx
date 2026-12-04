@@ -69,7 +69,7 @@ export function ThemeToggle({ className }: ThemeToggleProps): ReactElement {
       type="button"
       className={className ? `theme-toggle ${className}` : 'theme-toggle'}
       aria-pressed={isDark}
-      aria-label={`Switch to ${nextTheme} theme`}
+      aria-label="Dark theme"
       onClick={handleToggle}
     >
       <span className="theme-toggle-icon">{isDark ? <MoonIcon /> : <SunIcon />}</span>
