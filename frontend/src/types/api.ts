@@ -1,0 +1,40 @@
+export interface ApiSuccessResponse<T> {
+  status: 'success';
+  data: T;
+}
+
+export interface ApiMessageResponse {
+  status: 'success';
+  message: string;
+}
+
+export interface ApiErrorResponse {
+  status: 'error';
+  message: string;
+}
+
+export interface HealthResponse {
+  status: 'ok';
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  createdAt: string;
+}
+
+export interface NoteDto {
+  id: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
