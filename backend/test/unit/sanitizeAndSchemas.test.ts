@@ -25,7 +25,9 @@ describe('Unit: sanitization, schemas, AppError, and token utils', () => {
 
       expect(output).to.include('<h2>Plan</h2>');
       expect(output).to.include('<strong>Bold</strong>');
-      expect(output).to.include('<a href="https://example.com" target="_blank" rel="noopener noreferrer">External</a>');
+      expect(output).to.include(
+        '<a href="https://example.com" target="_blank" rel="noopener noreferrer">External</a>',
+      );
       expect(output).to.include('<a href="mailto:test@example.com">Mail</a>');
     });
 
@@ -172,7 +174,9 @@ describe('Unit: sanitization, schemas, AppError, and token utils', () => {
 
     it('signs HS256 tokens with subject and 1-hour expiry', () => {
       const token = signToken('507f1f77bcf86cd799439011');
-      const decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+      const decoded = jwt.verify(token, env.JWT_SECRET, {
+        algorithms: ['HS256'],
+      }) as jwt.JwtPayload;
       expect(decoded.sub).to.equal('507f1f77bcf86cd799439011');
       expect(decoded.exp).to.be.a('number');
       expect(decoded.iat).to.be.a('number');
@@ -180,4 +184,3 @@ describe('Unit: sanitization, schemas, AppError, and token utils', () => {
     });
   });
 });
-
