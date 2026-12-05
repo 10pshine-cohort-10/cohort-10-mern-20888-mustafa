@@ -34,6 +34,15 @@ const SAMPLE_NOTES: SeedNoteTemplate[] = [
   },
 ];
 
+const DEFAULT_SEED_PASSWORD = 'DemoPass123!';
+const MAX_PASSWORD_LENGTH = 128;
+
+function resolveSeedPassword(): string {
+  const fromEnv = process.env.SEED_USER_PASSWORD;
+  // Empty or whitespace-only counts as unset, so the default applies.
+  return fromEnv && fromEnv.trim().length > 0 ? fromEnv : DEFAULT_SEED_PASSWORD;
+}
+
 async function seedNotes(): Promise<void> {
   if (env.NODE_ENV === 'production') {
     logger.error('Refusing to run seed script in production');
@@ -49,7 +58,12 @@ async function seedNotes(): Promise<void> {
 
     let demoUser = await User.findOne({ email: DEMO_USER.email });
     if (!demoUser) {
-      const seedPassword = process.env.SEED_USER_PASSWORD ?? 'DemoPass123!';
+      const seedPassword = resolveSeedPassword();
+      if (seedPassword.length > MAX_PASSWORD_LENGTH) {
+        logger.error(`SEED_USER_PASSWORD must be at most ${MAX_PASSWORD_LENGTH} characters`);
+        process.exitCode = 1;
+        return;
+      }
       const passwordHash = await hash(seedPassword, { type: argon2id });
       demoUser = await User.create({
         username: DEMO_USER.username,
