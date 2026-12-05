@@ -1,0 +1,51 @@
+import { z } from 'zod';
+import { sanitizeRichText } from '../utils/sanitize';
+
+export const MAX_NOTE_TITLE_LENGTH = 200;
+export const MAX_NOTE_CONTENT_LENGTH = 50_000;
+
+export const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid note id');
+
+const sanitizedContentSchema = z
+  .string()
+  .max(
+    MAX_NOTE_CONTENT_LENGTH,
+    `Content must be at most ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters`,
+  )
+  .transform((value: string): string => sanitizeRichText(value))
+  .refine(
+    (sanitized: string): boolean => sanitized.length <= MAX_NOTE_CONTENT_LENGTH,
+    `Content must be at most ${MAX_NOTE_CONTENT_LENGTH.toLocaleString('en-US')} characters after sanitization`,
+  );
+
+export const createNoteSchema = z.strictObject({
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Title is required')
+    .max(MAX_NOTE_TITLE_LENGTH, `Title must be at most ${MAX_NOTE_TITLE_LENGTH} characters`),
+  content: sanitizedContentSchema.default(''),
+});
+
+export const updateNoteSchema = z
+  .strictObject({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Title cannot be empty')
+      .max(MAX_NOTE_TITLE_LENGTH, `Title must be at most ${MAX_NOTE_TITLE_LENGTH} characters`)
+      .optional(),
+    content: sanitizedContentSchema.optional(),
+  })
+  .refine((data) => data.title !== undefined || data.content !== undefined, {
+    message: 'Provide a title or content to update',
+  });
+
+export const listNotesQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type CreateNoteInput = z.infer<typeof createNoteSchema>;
+export type UpdateNoteInput = z.infer<typeof updateNoteSchema>;
+export type ListNotesQuery = z.infer<typeof listNotesQuerySchema>;
