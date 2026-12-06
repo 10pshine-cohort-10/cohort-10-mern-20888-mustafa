@@ -1,0 +1,44 @@
+const DEFAULT_PREVIEW_MAX_LENGTH = 160;
+
+/**
+ * Extracts a plain-text preview from sanitized HTML without executing scripts or
+ * rendering raw markup.
+ */
+export function extractPlainTextPreview(
+  html: string,
+  maxLength = DEFAULT_PREVIEW_MAX_LENGTH,
+): string {
+  if (!html || html.trim().length === 0) {
+    return '';
+  }
+
+  let text = '';
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    text = doc.body.textContent ?? '';
+  } else {
+    text = html.replace(/<[^>]*>/g, ' ');
+  }
+
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength).trimEnd()}...`;
+}
+
+/**
+ * Formats an ISO timestamp for display and falls back safely on invalid dates.
+ */
+export function formatNoteDate(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return 'Unknown date';
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(parsed);
+}
