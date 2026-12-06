@@ -15,6 +15,7 @@ import {
   type AuthStatus,
   type LoginInput,
   type SignupInput,
+  type SignupResult,
 } from './authContext';
 
 interface AuthUserPayload {
@@ -74,22 +75,27 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     return res.data.user;
   }, []);
 
-  const signup = useCallback(async (input: SignupInput): Promise<AuthUser> => {
-    await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/signup', {
+  const signup = useCallback(async (input: SignupInput): Promise<SignupResult> => {
+    const signupRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/signup', {
       method: 'POST',
       body: JSON.stringify(input),
     });
     // /api/auth/signup creates the account without setting the session cookie,
     // so log in right after to establish the HttpOnly cookie session.
-    const loginRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: input.email, password: input.password }),
-    });
-    if (isMountedRef.current) {
-      setUser(loginRes.data.user);
-      setStatus('authenticated');
+    try {
+      const loginRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: input.email, password: input.password }),
+      });
+      if (isMountedRef.current) {
+        setUser(loginRes.data.user);
+        setStatus('authenticated');
+      }
+      return { user: loginRes.data.user, loggedIn: true };
+    } catch {
+      // Account creation succeeded; let the caller direct the user to /login.
+      return { user: signupRes.data.user, loggedIn: false };
     }
-    return loginRes.data.user;
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {

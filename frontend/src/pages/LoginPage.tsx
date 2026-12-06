@@ -2,13 +2,20 @@ import { useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
+import { getSafeRedirectTarget } from '../utils/redirect';
 import { validateLoginFields } from '../utils/validation';
 
-interface LocationState {
-  from?: {
-    pathname?: string;
-    search?: string;
-  };
+interface LoginLocationState {
+  email?: unknown;
+  notice?: unknown;
+}
+
+function getInitialStringField(state: unknown, key: keyof LoginLocationState): string | null {
+  if (!state || typeof state !== 'object') {
+    return null;
+  }
+  const value = (state as LoginLocationState)[key];
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
 export function LoginPage(): ReactElement {
@@ -16,9 +23,12 @@ export function LoginPage(): ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => getInitialStringField(location.state, 'email') ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(() =>
+    getInitialStringField(location.state, 'notice'),
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -26,14 +36,12 @@ export function LoginPage(): ReactElement {
   const passwordRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
 
-  const state = location.state as LocationState | null;
-  const targetPath = state?.from?.pathname
-    ? `${state.from.pathname}${state.from.search ?? ''}`
-    : '/notes';
+  const targetPath = getSafeRedirectTarget(location.state);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setErrorMessage(null);
+    setNoticeMessage(null);
 
     if (!validateLoginFields(email, password)) {
       setErrorMessage('Enter your email and password.');
@@ -89,6 +97,13 @@ export function LoginPage(): ReactElement {
             void handleSubmit(e);
           }}
         >
+          {noticeMessage && !errorMessage && (
+            <div className="alert-banner alert-banner--success" role="status" aria-live="polite">
+              <span aria-hidden="true">✓</span>
+              <span>{noticeMessage}</span>
+            </div>
+          )}
+
           {errorMessage && (
             <div
               ref={alertRef}

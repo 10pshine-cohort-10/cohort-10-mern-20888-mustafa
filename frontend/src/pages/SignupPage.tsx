@@ -117,13 +117,24 @@ export function SignupPage(): ReactElement {
     }
 
     setIsSubmitting(true);
+    const normalizedEmail = email.trim().toLowerCase();
     try {
-      await signup({
+      const result = await signup({
         username: username.trim(),
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         password,
       });
-      navigate('/notes', { replace: true });
+      if (result.loggedIn) {
+        navigate('/notes', { replace: true });
+      } else {
+        navigate('/login', {
+          replace: true,
+          state: {
+            email: normalizedEmail,
+            notice: 'Account created! Please log in to continue.',
+          },
+        });
+      }
     } catch (error: unknown) {
       const message =
         error instanceof ApiError

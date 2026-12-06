@@ -14,11 +14,16 @@ export interface SignupInput {
   password: string;
 }
 
+export interface SignupResult {
+  user: AuthUser;
+  loggedIn: boolean;
+}
+
 export interface AuthContextValue {
   user: AuthUser | null;
   status: AuthStatus;
   login: (input: LoginInput) => Promise<AuthUser>;
-  signup: (input: SignupInput) => Promise<AuthUser>;
+  signup: (input: SignupInput) => Promise<SignupResult>;
   logout: () => Promise<void>;
 }
 

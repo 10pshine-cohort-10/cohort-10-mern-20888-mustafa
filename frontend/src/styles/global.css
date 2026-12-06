@@ -649,6 +649,12 @@ a {
   border-color: var(--color-error-border);
 }
 
+.alert-banner--success {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  border-color: var(--color-success-border);
+}
+
 .validation-list {
   list-style: none;
   margin: var(--space-1) 0 0;
