@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { Link } from 'react-router-dom';
 import { NoteCard } from '../components/NoteCard';
 import { Pagination } from '../components/Pagination';
 import { useAuth } from '../context/useAuth';
@@ -171,6 +172,9 @@ export function NotesDashboardPage(): ReactElement {
           </h1>
           {countLabel && <span className="dashboard-count">{countLabel}</span>}
         </div>
+        <Link to="/notes/new" className="btn btn-primary">
+          New note
+        </Link>
       </header>
 
       <p className="sr-only" role="status" aria-live="polite">
@@ -206,9 +210,11 @@ export function NotesDashboardPage(): ReactElement {
         <div className="card card--taped card--tilted">
           <h2 className="card-title">Your notebook is empty</h2>
           <p className="card-subtitle">
-            You do not have any saved notes yet. Once note creation is added, your pages will appear
-            here.
+            You do not have any saved notes yet. Start your first page whenever you are ready.
           </p>
+          <Link to="/notes/new" className="btn btn-primary">
+            Create your first note
+          </Link>
         </div>
       ) : (
         <>

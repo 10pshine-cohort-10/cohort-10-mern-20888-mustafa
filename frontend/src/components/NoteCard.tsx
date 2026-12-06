@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { Link } from 'react-router-dom';
 import type { NoteDto } from '../types/api';
 import { extractPlainTextPreview, formatNoteDate } from '../utils/notePreview';
 
@@ -63,15 +64,24 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={isDeleting}
-                aria-label={`Delete note ${note.title}`}
-                onClick={() => setConfirming(true)}
-              >
-                Delete
-              </button>
+              <div className="note-card-btn-group">
+                <Link
+                  to={`/notes/${encodeURIComponent(note.id)}/edit`}
+                  className="btn btn-secondary btn-sm"
+                  aria-label={`Edit note ${note.title}`}
+                >
+                  Edit
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={isDeleting}
+                  aria-label={`Delete note ${note.title}`}
+                  onClick={() => setConfirming(true)}
+                >
+                  Delete
+                </button>
+              </div>
             )}
           </div>
         </footer>
