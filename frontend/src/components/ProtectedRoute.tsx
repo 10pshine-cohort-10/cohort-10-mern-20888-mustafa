@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { getSafeRedirectTarget } from '../utils/redirect';
 
 function SessionLoadingCard(): ReactElement {
   return (
@@ -28,13 +29,14 @@ export function ProtectedRoute(): ReactElement {
 
 export function PublicOnlyRoute(): ReactElement {
   const { status } = useAuth();
+  const location = useLocation();
 
   if (status === 'loading') {
     return <SessionLoadingCard />;
   }
 
   if (status === 'authenticated') {
-    return <Navigate to="/notes" replace />;
+    return <Navigate to={getSafeRedirectTarget(location.state)} replace />;
   }
 
   return <Outlet />;
