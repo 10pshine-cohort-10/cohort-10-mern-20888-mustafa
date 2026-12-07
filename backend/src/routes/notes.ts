@@ -6,6 +6,7 @@ import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { Note } from '../models/Note';
 import {
   createNoteSchema,
+  importNotesSchema,
   listNotesQuerySchema,
   objectIdSchema,
   updateNoteSchema,
@@ -70,7 +71,12 @@ function escapeRegexLiteral(value: string): string {
 }
 
 notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
-  const { page, limit, q = '', sort = 'updated' } = parseWithSchema(listNotesQuerySchema, req.query);
+  const {
+    page,
+    limit,
+    q = '',
+    sort = 'updated',
+  } = parseWithSchema(listNotesQuerySchema, req.query);
   const user = getAuthUser(res);
   const skip = (page - 1) * limit;
 
@@ -95,6 +101,60 @@ notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       data: {
         notes: notes.map(toNoteResponse),
         pagination: { page, limit, total, totalPages },
+      },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.get('/export', async (_req: Request, res: Response): Promise<void> => {
+  const user = getAuthUser(res);
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    const notes = await Note.find({ userId: user.id })
+      .sort({ updatedAt: -1, _id: -1 })
+      .limit(1000)
+      .lean();
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        exportedAt: new Date().toISOString(),
+        notes: notes.map((note) => {
+          const clean = toNoteResponse(note);
+          return {
+            title: clean.title,
+            content: clean.content,
+            createdAt: clean.createdAt,
+            updatedAt: clean.updatedAt,
+          };
+        }),
+      },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.post('/import', async (req: Request, res: Response): Promise<void> => {
+  const { notes } = parseWithSchema(importNotesSchema, req.body);
+  const user = getAuthUser(res);
+
+  try {
+    const docs = notes.map((item) => ({
+      userId: user.id,
+      title: item.title,
+      content: item.content,
+    }));
+    const created = await Note.insertMany(docs, { ordered: true });
+
+    res.status(201).json({
+      status: 'success',
+      data: {
+        importedCount: created.length,
+        notes: created.map(toNoteResponse),
       },
     });
   } catch (error: unknown) {

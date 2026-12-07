@@ -51,6 +51,14 @@ export const listNotesQuerySchema = z.object({
   sort: z.enum(NOTES_SORT_VALUES).optional(),
 });
 
+export const importNotesSchema = z.strictObject({
+  notes: z
+    .array(createNoteSchema)
+    .min(1, 'Provide at least 1 note to import')
+    .max(100, 'Cannot import more than 100 notes at once'),
+});
+
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
 export type UpdateNoteInput = z.infer<typeof updateNoteSchema>;
 export type ListNotesQuery = z.infer<typeof listNotesQuerySchema>;
+export type ImportNotesInput = z.infer<typeof importNotesSchema>;
