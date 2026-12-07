@@ -63,6 +63,9 @@ export function Layout({
                       <NavLink to="/notes" className={navLinkClass}>
                         Notes
                       </NavLink>
+                      <NavLink to="/profile" className={navLinkClass}>
+                        Profile
+                      </NavLink>
                       <span className="header-user" aria-label={`Signed in as ${user.username}`}>
                         <span className="header-avatar" aria-hidden="true">
                           {userInitial}
