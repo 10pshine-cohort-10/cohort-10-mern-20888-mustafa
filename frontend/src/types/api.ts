@@ -39,6 +39,8 @@ export interface PaginationMeta {
   totalPages: number;
 }
 
+export type NotesSortOption = 'updated' | 'created' | 'title';
+
 export interface NotesListPayload {
   notes: NoteDto[];
   pagination: PaginationMeta;
