@@ -1,7 +1,21 @@
-import { useState, type ReactElement } from 'react';
+import { useState, type CSSProperties, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import type { NoteDto } from '../types/api';
-import { extractPlainTextPreview, formatNoteDate } from '../utils/notePreview';
+import { extractPlainTextPreview, formatFullNoteDate, formatNoteDate } from '../utils/notePreview';
+
+function getTapeStyle(id: string): CSSProperties {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 33 + id.charCodeAt(i)) ^ (i * 17);
+  }
+  const abs = Math.abs(hash);
+  const rotate = ((abs % 7) - 3).toString();
+  const offset = (30 + ((abs >> 3) % 41)).toString();
+  return {
+    '--tape-r': `${rotate}deg`,
+    '--tape-x': `${offset}%`,
+  } as CSSProperties;
+}
 
 export interface NoteCardProps {
   note: NoteDto;
@@ -13,6 +27,7 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
   const [confirming, setConfirming] = useState(false);
   const preview = extractPlainTextPreview(note.content);
   const formattedDate = formatNoteDate(note.updatedAt);
+  const fullDate = formatFullNoteDate(note.updatedAt);
   const parsedDate = new Date(note.updatedAt);
   const isoAttr = Number.isNaN(parsedDate.getTime()) ? undefined : parsedDate.toISOString();
 
@@ -23,15 +38,23 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
 
   return (
     <li className="note-card-item">
-      <article className="card card--taped note-card" aria-busy={isDeleting}>
-        <h2 className="note-card-title">{note.title}</h2>
-        <p className={preview ? 'note-card-preview' : 'note-card-preview note-card-preview--empty'}>
-          {preview || 'No content yet.'}
-        </p>
+      <article
+        className="card card--taped note-card"
+        style={getTapeStyle(note.id)}
+        aria-busy={isDeleting}
+      >
+        <Link to={`/notes/${encodeURIComponent(note.id)}/edit`} className="note-card-body-link">
+          <h2 className="note-card-title">{note.title}</h2>
+          <p
+            className={preview ? 'note-card-preview' : 'note-card-preview note-card-preview--empty'}
+          >
+            {preview || 'No content yet.'}
+          </p>
+        </Link>
 
         <footer className="note-card-footer">
-          <time className="note-card-date" dateTime={isoAttr}>
-            Updated {formattedDate}
+          <time className="note-card-date" dateTime={isoAttr} title={fullDate}>
+            {formattedDate}
           </time>
 
           <div className="note-card-actions">
@@ -41,7 +64,7 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
                 role="group"
                 aria-label={`Confirm deleting ${note.title}`}
               >
-                <span className="note-confirm-label">Delete?</span>
+                <span className="note-confirm-label">Tear out page?</span>
                 <button
                   type="button"
                   className="btn btn-danger btn-sm"
@@ -55,7 +78,7 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
                 </button>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-ghost btn-sm"
                   disabled={isDeleting}
                   aria-label={`Cancel delete note ${note.title}`}
                   onClick={() => setConfirming(false)}
@@ -67,14 +90,14 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
               <div className="note-card-btn-group">
                 <Link
                   to={`/notes/${encodeURIComponent(note.id)}/edit`}
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-ghost btn-sm"
                   aria-label={`Edit note ${note.title}`}
                 >
                   Edit
                 </Link>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-ghost btn-sm is-danger"
                   disabled={isDeleting}
                   aria-label={`Delete note ${note.title}`}
                   onClick={() => setConfirming(true)}

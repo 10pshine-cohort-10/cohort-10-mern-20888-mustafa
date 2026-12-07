@@ -23,10 +23,26 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
   const [loadStatus, setLoadStatus] = useState<EditorLoadStatus>(isEditMode ? 'loading' : 'ready');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
+  const [initialTitle, setInitialTitle] = useState('');
   const [initialHtml, setInitialHtml] = useState('');
   const [content, setContent] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const isDirty = title !== initialTitle || content !== initialHtml;
+
+  useEffect(() => {
+    if (!isDirty || isSaving) {
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isDirty, isSaving]);
 
   const isMountedRef = useRef(true);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -49,6 +65,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
           return;
         }
         setTitle(note.title);
+        setInitialTitle(note.title);
         setInitialHtml(note.content);
         setContent(note.content);
         setLoadError(null);
@@ -159,20 +176,28 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
     );
   }
 
+  const trimmedTitleLength = title.trim().length;
+  const plainWordCount = content
+    .replace(/<[^>]*>/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+
   return (
     <section className="editor-page" aria-labelledby="editor-heading">
-      <header className="dashboard-header">
-        <h1 id="editor-heading" className="dashboard-title">
+      <div className="editor-top-bar">
+        <Link to="/notes" className="editor-back">
+          <span aria-hidden="true">←</span>
+          <span>All notes</span>
+        </Link>
+        <h1 id="editor-heading" className="sr-only">
           {isEditMode ? 'Edit note' : 'New note'}
         </h1>
-        <Link to="/notes" className="btn btn-secondary btn-sm">
-          Back to Notes
-        </Link>
-      </header>
+      </div>
 
-      <div className="card card--taped editor-card">
+      <div className="card card--taped editor-sheet">
         <form
-          className="form-stack"
+          className="editor-form"
           noValidate
           onSubmit={(e) => {
             void handleSubmit(e);
@@ -190,44 +215,38 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
             </div>
           )}
 
-          <div className="form-field">
-            <div className="editor-label-row">
-              <label className="form-label" htmlFor="note-title">
-                Title
-              </label>
-              <span className="editor-char-count">
-                {title.trim().length} / {MAX_TITLE_LENGTH}
-              </span>
-            </div>
+          <div className="editor-title-wrap">
+            <label className="sr-only" htmlFor="note-title">
+              Title
+            </label>
             <input
               ref={titleRef}
               id="note-title"
               name="title"
               type="text"
               maxLength={MAX_TITLE_LENGTH}
-              className="input"
-              placeholder="Give this page a title..."
+              className="editor-title-input"
+              placeholder="Untitled page"
               value={title}
               disabled={isSaving}
               onChange={(e) => setTitle(e.target.value)}
               required
             />
+            {trimmedTitleLength >= MAX_TITLE_LENGTH * 0.8 && (
+              <span className="editor-title-limit">
+                {trimmedTitleLength} / {MAX_TITLE_LENGTH}
+              </span>
+            )}
           </div>
 
-          <div className="form-field">
-            <div className="editor-label-row">
-              <span id="note-content-label" className="form-label">
-                Content
-              </span>
-              <span id="note-content-hint" className="editor-char-count">
-                Rich text • {content.length.toLocaleString('en-US')} /{' '}
-                {MAX_CONTENT_LENGTH.toLocaleString('en-US')}
-              </span>
-            </div>
+          <div className="editor-content-wrap">
+            <span id="note-content-label" className="sr-only">
+              Content
+            </span>
             <RichTextEditor
               id="note-content"
               labelledBy="note-content-label"
-              describedBy="note-content-hint"
+              describedBy="editor-status-text"
               initialHtml={initialHtml}
               disabled={isSaving}
               onChange={setContent}
@@ -235,12 +254,17 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
           </div>
 
           <div className="editor-actions">
-            <button type="submit" className="btn btn-primary" disabled={isSaving}>
-              {isSaving ? 'Saving...' : isEditMode ? 'Save changes' : 'Create note'}
-            </button>
-            <Link to="/notes" className="btn btn-secondary">
+            <span id="editor-status-text" className="editor-actions-status">
+              {plainWordCount} {plainWordCount === 1 ? 'word' : 'words'} ·{' '}
+              {content.length.toLocaleString('en-US')} /{' '}
+              {MAX_CONTENT_LENGTH.toLocaleString('en-US')}
+            </span>
+            <Link to="/notes" className="btn btn-ghost">
               Cancel
             </Link>
+            <button type="submit" className="btn btn-primary" disabled={isSaving}>
+              {isSaving ? 'Saving...' : isEditMode ? 'Save changes' : 'Save note'}
+            </button>
           </div>
         </form>
       </div>

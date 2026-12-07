@@ -194,10 +194,21 @@ export function NotesDashboardPage(): ReactElement {
       )}
 
       {status === 'loading' ? (
-        <div className="card card--taped" role="status" aria-live="polite">
-          <h2 className="card-title">Loading your notes...</h2>
-          <p className="card-subtitle">Opening your notebook pages.</p>
-        </div>
+        <ul className="notes-grid" role="status" aria-live="polite" aria-label="Loading notes">
+          <li className="sr-only">Loading your notes...</li>
+          {[1, 2, 3].map((slot) => (
+            <li key={slot} className="note-card-item" aria-hidden="true">
+              <div className="card card--taped note-card note-card--skeleton">
+                <div className="skeleton skeleton--title" />
+                <div className="skeleton skeleton--line" />
+                <div className="skeleton skeleton--line skeleton--short" />
+                <div className="note-card-footer">
+                  <div className="skeleton skeleton--meta" />
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : status === 'error' ? (
         <div className="card card--taped" role="alert">
           <h2 className="card-title">Could not load your notes</h2>
@@ -207,13 +218,11 @@ export function NotesDashboardPage(): ReactElement {
           </button>
         </div>
       ) : notes.length === 0 ? (
-        <div className="card card--taped card--tilted">
-          <h2 className="card-title">Your notebook is empty</h2>
-          <p className="card-subtitle">
-            You do not have any saved notes yet. Start your first page whenever you are ready.
-          </p>
+        <div className="card card--taped card--tilted empty-journal-card">
+          <h2 className="card-title">Nothing written yet</h2>
+          <p className="card-subtitle">Your first page is waiting.</p>
           <Link to="/notes/new" className="btn btn-primary">
-            Create your first note
+            Add to notebook
           </Link>
         </div>
       ) : (
@@ -227,6 +236,14 @@ export function NotesDashboardPage(): ReactElement {
                 onDelete={handleDeleteNote}
               />
             ))}
+            <li className="note-card-item">
+              <Link to="/notes/new" className="note-card note-card--new">
+                <span className="note-card-new-icon" aria-hidden="true">
+                  +
+                </span>
+                <span>New note</span>
+              </Link>
+            </li>
           </ul>
 
           {pagination && (

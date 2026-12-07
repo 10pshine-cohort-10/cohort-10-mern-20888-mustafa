@@ -283,8 +283,9 @@ export function RichTextEditor({
         </button>
         <button
           type="button"
-          className="editor-tool-btn"
+          className="editor-tool-btn editor-tool-btn--clear"
           aria-label="Clear formatting"
+          title="Clear formatting"
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand('removeFormat')}
