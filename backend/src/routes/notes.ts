@@ -4,6 +4,7 @@ import { Error as MongooseError } from 'mongoose';
 import type { z } from 'zod';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { Note } from '../models/Note';
+import { emitNotesChanged } from '../realtime/socket';
 import {
   createNoteSchema,
   importNotesSchema,
@@ -50,6 +51,7 @@ notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
       title,
       content,
     });
+    emitNotesChanged(user.id, { action: 'created' });
 
     res.status(201).json({
       status: 'success',
@@ -149,6 +151,7 @@ notesRouter.post('/import', async (req: Request, res: Response): Promise<void> =
       content: item.content,
     }));
     const created = await Note.insertMany(docs, { ordered: true });
+    emitNotesChanged(user.id, { action: 'imported' });
 
     res.status(201).json({
       status: 'success',
@@ -173,6 +176,7 @@ notesRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'updated' });
 
     res.status(200).json({
       status: 'success',
@@ -202,6 +206,7 @@ notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => 
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'updated' });
 
     res.status(200).json({
       status: 'success',
@@ -221,6 +226,7 @@ notesRouter.delete('/:id', async (req: Request, res: Response): Promise<void> =>
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'deleted' });
 
     res.status(200).json({
       status: 'success',

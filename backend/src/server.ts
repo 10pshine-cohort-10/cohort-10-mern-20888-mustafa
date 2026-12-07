@@ -1,10 +1,11 @@
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { app } from './app';
 import { connectDb, disconnectDb } from './config/db';
 import { env } from './config/env';
-import { User } from './models/User';
-import { Note } from './models/Note';
 import { logger } from './config/logger';
+import { Note } from './models/Note';
+import { User } from './models/User';
+import { closeSocketServer, initSocketServer } from './realtime/socket';
 
 // how long running requests get to finish before their connections are cut
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -37,7 +38,8 @@ function shutdown(server: Server, signal: NodeJS.Signals): void {
       logger.error({ err: closeError }, 'Failed to close the server');
       process.exitCode = 1;
     }
-    disconnectDb()
+    void closeSocketServer()
+      .then(() => disconnectDb())
       .then(() => {
         logger.info('Shutdown complete');
       })
@@ -70,7 +72,10 @@ async function start(): Promise<void> {
     return;
   }
 
-  const server = app.listen(env.PORT, (error) => {
+  const server = createServer(app);
+  initSocketServer(server);
+
+  server.listen(env.PORT, (error?: Error) => {
     if (error) {
       logger.error({ err: error }, 'Failed to start listening');
       // set the exit code and close the database, so nothing keeps the process alive
