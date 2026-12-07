@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { listNotes } from '../services/notes';
+import { connectNotesSocket } from '../services/socket';
 import { formatFullNoteDate } from '../utils/notePreview';
 
 export function ProfilePage(): ReactElement {
@@ -45,6 +46,28 @@ export function ProfilePage(): ReactElement {
       controller.abort();
     };
   }, [logout]);
+
+  useEffect(() => {
+    const socket = connectNotesSocket();
+    const handleNotesChanged = (): void => {
+      void listNotes(1, 1)
+        .then((data) => {
+          if (isMountedRef.current) {
+            setNoteCount(data.pagination.total);
+            setCountError(false);
+          }
+        })
+        .catch(() => {
+          // Ignore transient sync errors; initial fetch handles 401/error state.
+        });
+    };
+    socket.on('notes:changed', handleNotesChanged);
+
+    return () => {
+      socket.off('notes:changed', handleNotesChanged);
+      socket.disconnect();
+    };
+  }, []);
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);

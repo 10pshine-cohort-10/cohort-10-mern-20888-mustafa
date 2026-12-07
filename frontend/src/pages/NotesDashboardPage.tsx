@@ -5,6 +5,7 @@ import { Pagination } from '../components/Pagination';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { deleteNote, exportNotes, importNotes, listNotes } from '../services/notes';
+import { connectNotesSocket } from '../services/socket';
 import type { CreateNoteInput, NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
 
 const NOTES_PAGE_LIMIT = 12;
@@ -169,6 +170,21 @@ export function NotesDashboardPage(): ReactElement {
       controller.abort();
     };
   }, [page, reloadToken, debouncedQuery, sort, logout]);
+
+  useEffect(() => {
+    const socket = connectNotesSocket();
+    const handleNotesChanged = (): void => {
+      if (isMountedRef.current) {
+        setReloadToken((prev) => prev + 1);
+      }
+    };
+    socket.on('notes:changed', handleNotesChanged);
+
+    return () => {
+      socket.off('notes:changed', handleNotesChanged);
+      socket.disconnect();
+    };
+  }, []);
 
   const handlePageChange = (nextPage: number): void => {
     if (nextPage === page || nextPage < 1) {
