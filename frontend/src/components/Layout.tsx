@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { ApiError } from '../services/api';
 import { ThemeToggle } from './ThemeToggle';
 
 export interface LayoutProps {
@@ -20,16 +21,22 @@ export function Layout({
   const { user, status, logout } = useAuth();
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);
+    setLogoutError(null);
     try {
       await logout();
-    } catch {
-      // AuthContext clears local state in finally even if the request fails.
+      navigate('/login', { replace: true });
+    } catch (error: unknown) {
+      setLogoutError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to log out right now. Please try again.',
+      );
     } finally {
       setIsLoggingOut(false);
-      navigate('/login', { replace: true });
     }
   };
 
@@ -92,6 +99,12 @@ export function Layout({
 
           <main className="journal-main">
             <div className="container">
+              {logoutError && (
+                <div className="alert-banner alert-banner--error" role="alert">
+                  <span aria-hidden="true">!</span>
+                  <span>{logoutError}</span>
+                </div>
+              )}
               <Outlet />
             </div>
           </main>

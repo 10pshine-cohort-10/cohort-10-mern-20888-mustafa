@@ -33,6 +33,7 @@ function RuleChecklist({ id, touched, rules }: RuleChecklistProps): ReactElement
             <span className="validation-icon" aria-hidden="true">
               {icon}
             </span>
+            <span className="sr-only">{rule.passed ? 'Met: ' : 'Not met: '}</span>
             <span>{rule.label}</span>
           </li>
         );
