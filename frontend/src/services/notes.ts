@@ -5,6 +5,8 @@ import type {
   CreateNoteInput,
   NoteDto,
   NotePayload,
+  NotesExportPayload,
+  NotesImportPayload,
   NotesListPayload,
   NotesSortOption,
   UpdateNoteInput,
@@ -83,4 +85,24 @@ export async function deleteNote(id: string, signal?: AbortSignal): Promise<void
     method: 'DELETE',
     signal,
   });
+}
+
+export async function exportNotes(signal?: AbortSignal): Promise<NotesExportPayload> {
+  const res = await apiRequest<ApiSuccessResponse<NotesExportPayload>>('/api/notes/export', {
+    method: 'GET',
+    signal,
+  });
+  return res.data;
+}
+
+export async function importNotes(
+  notes: CreateNoteInput[],
+  signal?: AbortSignal,
+): Promise<NotesImportPayload> {
+  const res = await apiRequest<ApiSuccessResponse<NotesImportPayload>>('/api/notes/import', {
+    method: 'POST',
+    body: JSON.stringify({ notes }),
+    signal,
+  });
+  return res.data;
 }

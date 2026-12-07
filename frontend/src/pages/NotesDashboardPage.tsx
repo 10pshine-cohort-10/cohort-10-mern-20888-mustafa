@@ -1,13 +1,53 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { NoteCard } from '../components/NoteCard';
 import { Pagination } from '../components/Pagination';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
-import { deleteNote, listNotes } from '../services/notes';
-import type { NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
+import { deleteNote, exportNotes, importNotes, listNotes } from '../services/notes';
+import type { CreateNoteInput, NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
 
 const NOTES_PAGE_LIMIT = 12;
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+
+function parseImportedNotes(rawText: string): CreateNoteInput[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Invalid JSON file. Please select a valid notes export file.');
+  }
+
+  let candidateList: unknown = parsed;
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'notes' in parsed) {
+    candidateList = (parsed as { notes: unknown }).notes;
+  }
+
+  if (!Array.isArray(candidateList) || candidateList.length === 0) {
+    throw new Error('No notes found in file. Expected an array of notes.');
+  }
+
+  if (candidateList.length > 100) {
+    throw new Error('Cannot import more than 100 notes at once.');
+  }
+
+  return candidateList.map((entry, index) => {
+    if (!entry || typeof entry !== 'object') {
+      throw new Error(`Note at position ${index + 1} is not a valid object.`);
+    }
+    const item = entry as { title?: unknown; content?: unknown };
+    if (typeof item.title !== 'string' || item.title.trim().length === 0) {
+      throw new Error(`Note at position ${index + 1} is missing a valid title.`);
+    }
+    if (item.content !== undefined && typeof item.content !== 'string') {
+      throw new Error(`Note at position ${index + 1} has invalid content.`);
+    }
+    return {
+      title: item.title.trim(),
+      content: item.content ?? '',
+    };
+  });
+}
 
 type DashboardStatus = 'loading' | 'success' | 'error';
 
@@ -25,11 +65,15 @@ export function NotesDashboardPage(): ReactElement {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [sort, setSort] = useState<NotesSortOption>('updated');
+  const [isExporting, setIsExporting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [transferNotice, setTransferNotice] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
   const shouldFocusHeadingRef = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const deleteAlertRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -139,8 +183,108 @@ export function NotesDashboardPage(): ReactElement {
   const handleRetry = (): void => {
     setErrorMessage(null);
     setDeleteError(null);
+    setTransferNotice(null);
     setStatus('loading');
     setReloadToken((prev) => prev + 1);
+  };
+
+  const handleExportNotes = async (): Promise<void> => {
+    setDeleteError(null);
+    setTransferNotice(null);
+    setIsExporting(true);
+    try {
+      const payload = await exportNotes();
+      if (!isMountedRef.current) {
+        return;
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `paper-notes-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setTransferNotice(
+        `Exported ${payload.notes.length} ${payload.notes.length === 1 ? 'note' : 'notes'}.`,
+      );
+    } catch (error: unknown) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        void logout().catch(() => {});
+        return;
+      }
+      setDeleteError(
+        error instanceof ApiError ? error.message : 'Unable to export notes right now.',
+      );
+      requestAnimationFrame(() => {
+        deleteAlertRef.current?.focus();
+      });
+    } finally {
+      if (isMountedRef.current) {
+        setIsExporting(false);
+      }
+    }
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    setDeleteError(null);
+    setTransferNotice(null);
+
+    if (file.size > MAX_IMPORT_BYTES) {
+      setDeleteError('Import file is too large (maximum 2 MB).');
+      event.target.value = '';
+      requestAnimationFrame(() => {
+        deleteAlertRef.current?.focus();
+      });
+      return;
+    }
+
+    setIsImporting(true);
+    try {
+      const text = await file.text();
+      const parsed = parseImportedNotes(text);
+      const result = await importNotes(parsed);
+      if (!isMountedRef.current) {
+        return;
+      }
+      setTransferNotice(
+        `Imported ${result.importedCount} ${result.importedCount === 1 ? 'note' : 'notes'}.`,
+      );
+      setPage(1);
+      setReloadToken((prev) => prev + 1);
+    } catch (error: unknown) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        void logout().catch(() => {});
+        return;
+      }
+      const message =
+        error instanceof ApiError || error instanceof Error
+          ? error.message
+          : 'Unable to import notes right now.';
+      setDeleteError(message);
+      requestAnimationFrame(() => {
+        deleteAlertRef.current?.focus();
+      });
+    } finally {
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      if (isMountedRef.current) {
+        setIsImporting(false);
+      }
+    }
   };
 
   const handleDeleteNote = async (noteId: string): Promise<void> => {
@@ -268,6 +412,37 @@ export function NotesDashboardPage(): ReactElement {
             <option value="title">Sort: Title (A–Z)</option>
           </select>
 
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isExporting || status !== 'success' || (pagination?.total ?? 0) === 0}
+            onClick={() => {
+              void handleExportNotes();
+            }}
+          >
+            {isExporting ? 'Exporting...' : 'Export'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isImporting}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {isImporting ? 'Importing...' : 'Import'}
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="sr-only"
+            aria-label="Import notes JSON file"
+            onChange={(e) => {
+              void handleImportFile(e);
+            }}
+          />
+
           <Link to="/notes/new" className="btn btn-primary">
             New note
           </Link>
@@ -277,6 +452,13 @@ export function NotesDashboardPage(): ReactElement {
       <p className="sr-only" role="status" aria-live="polite">
         {liveStatusText}
       </p>
+
+      {transferNotice && !deleteError && (
+        <div className="alert-banner alert-banner--success" role="status" aria-live="polite">
+          <span aria-hidden="true">✓</span>
+          <span>{transferNotice}</span>
+        </div>
+      )}
 
       {deleteError && (
         <div
