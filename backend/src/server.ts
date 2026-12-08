@@ -3,6 +3,7 @@ import { app } from './app';
 import { connectDb, disconnectDb } from './config/db';
 import { env } from './config/env';
 import { User } from './models/User';
+import { Note } from './models/Note';
 import { logger } from './config/logger';
 
 // how long running requests get to finish before their connections are cut
@@ -57,9 +58,9 @@ async function start(): Promise<void> {
   }
 
   try {
-    await User.init();
+    await Promise.all([User.init(), Note.init()]);
   } catch (err) {
-    logger.error({ err }, 'Failed to initialize User indexes');
+    logger.error({ err }, 'Failed to initialize database indexes');
     process.exitCode = 1;
     try {
       await disconnectDb();
