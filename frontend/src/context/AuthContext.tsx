@@ -1,0 +1,123 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { ApiError, apiRequest } from '../services/api';
+import type { ApiMessageResponse, ApiSuccessResponse, AuthUser } from '../types/api';
+import {
+  AuthContext,
+  type AuthContextValue,
+  type AuthStatus,
+  type LoginInput,
+  type SignupInput,
+  type SignupResult,
+} from './authContext';
+
+interface AuthUserPayload {
+  user: AuthUser;
+}
+
+export function AuthProvider({ children }: { children: ReactNode }): ReactElement {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [status, setStatus] = useState<AuthStatus>('loading');
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const controller = new AbortController();
+
+    async function restoreSession(): Promise<void> {
+      try {
+        const res = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/me', {
+          method: 'GET',
+          signal: controller.signal,
+        });
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+        setUser(res.data.user);
+        setStatus('authenticated');
+      } catch (error: unknown) {
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+        // Only a confirmed 401 establishes the signed-out state; keep transient
+        // failures unresolved so a valid session is not treated as logged out.
+        if (error instanceof ApiError && error.status === 401) {
+          setUser(null);
+          setStatus('unauthenticated');
+        }
+      }
+    }
+
+    void restoreSession();
+
+    return () => {
+      isMountedRef.current = false;
+      controller.abort();
+    };
+  }, []);
+
+  const login = useCallback(async (input: LoginInput): Promise<AuthUser> => {
+    const res = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    if (isMountedRef.current) {
+      setUser(res.data.user);
+      setStatus('authenticated');
+    }
+    return res.data.user;
+  }, []);
+
+  const signup = useCallback(async (input: SignupInput): Promise<SignupResult> => {
+    const signupRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    // /api/auth/signup creates the account without setting the session cookie,
+    // so log in right after to establish the HttpOnly cookie session.
+    try {
+      const loginRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: input.email, password: input.password }),
+      });
+      if (isMountedRef.current) {
+        setUser(loginRes.data.user);
+        setStatus('authenticated');
+      }
+      return { user: loginRes.data.user, loggedIn: true };
+    } catch {
+      // Account creation succeeded; let the caller direct the user to /login.
+      return { user: signupRes.data.user, loggedIn: false };
+    }
+  }, []);
+
+  const logout = useCallback(async (): Promise<void> => {
+    await apiRequest<ApiMessageResponse>('/api/auth/logout', {
+      method: 'POST',
+    });
+    if (isMountedRef.current) {
+      setUser(null);
+      setStatus('unauthenticated');
+    }
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      status,
+      login,
+      signup,
+      logout,
+    }),
+    [user, status, login, signup, logout],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}

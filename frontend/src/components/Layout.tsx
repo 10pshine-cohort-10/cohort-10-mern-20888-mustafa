@@ -1,5 +1,7 @@
-import type { ReactElement } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { useState, type ReactElement } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/useAuth';
+import { ApiError } from '../services/api';
 import { ThemeToggle } from './ThemeToggle';
 
 export interface LayoutProps {
@@ -16,6 +18,28 @@ export function Layout({
   brandTitle = 'Paper Notes',
   tagline = 'your thoughts, written beautifully',
 }: LayoutProps): ReactElement {
+  const { user, status, logout } = useAuth();
+  const navigate = useNavigate();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const handleLogout = async (): Promise<void> => {
+    setIsLoggingOut(true);
+    setLogoutError(null);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } catch (error: unknown) {
+      setLogoutError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to log out right now. Please try again.',
+      );
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
   return (
     <div className="journal-desk">
       <div className="journal-book">
@@ -30,7 +54,7 @@ export function Layout({
           <header className="journal-header">
             <div className="journal-header-inner">
               <div className="brand-group">
-                <NavLink to="/" className="brand-link">
+                <NavLink to={status === 'authenticated' ? '/notes' : '/'} className="brand-link">
                   {brandTitle}
                 </NavLink>
                 <p className="brand-tagline">{tagline}</p>
@@ -38,15 +62,35 @@ export function Layout({
 
               <div className="header-controls">
                 <nav className="nav-links" aria-label="Primary navigation">
-                  <NavLink to="/notes" className={navLinkClass}>
-                    Notes
-                  </NavLink>
-                  <NavLink to="/login" className={navLinkClass}>
-                    Login
-                  </NavLink>
-                  <NavLink to="/signup" className={navLinkClass}>
-                    Sign Up
-                  </NavLink>
+                  {status === 'authenticated' && user ? (
+                    <>
+                      <NavLink to="/notes" className={navLinkClass}>
+                        Notes
+                      </NavLink>
+                      <span className="header-user" aria-label={`Signed in as ${user.username}`}>
+                        {user.username}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={isLoggingOut}
+                        onClick={() => {
+                          void handleLogout();
+                        }}
+                      >
+                        {isLoggingOut ? 'Logging out...' : 'Log out'}
+                      </button>
+                    </>
+                  ) : status === 'unauthenticated' ? (
+                    <>
+                      <NavLink to="/login" className={navLinkClass}>
+                        Log in
+                      </NavLink>
+                      <NavLink to="/signup" className={navLinkClass}>
+                        Sign up
+                      </NavLink>
+                    </>
+                  ) : null}
                 </nav>
                 <ThemeToggle />
               </div>
@@ -55,6 +99,12 @@ export function Layout({
 
           <main className="journal-main">
             <div className="container">
+              {logoutError && (
+                <div className="alert-banner alert-banner--error" role="alert">
+                  <span aria-hidden="true">!</span>
+                  <span>{logoutError}</span>
+                </div>
+              )}
               <Outlet />
             </div>
           </main>
