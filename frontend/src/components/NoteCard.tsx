@@ -5,10 +5,17 @@ import { extractPlainTextPreview, formatNoteDate } from '../utils/notePreview';
 export interface NoteCardProps {
   note: NoteDto;
   isDeleting: boolean;
+  /** True while another note is being deleted; only one delete runs at a time. */
+  deleteDisabled?: boolean;
   onDelete: (id: string) => Promise<void>;
 }
 
-export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactElement {
+export function NoteCard({
+  note,
+  isDeleting,
+  deleteDisabled = false,
+  onDelete,
+}: NoteCardProps): ReactElement {
   const [confirming, setConfirming] = useState(false);
   const preview = extractPlainTextPreview(note.content);
   const formattedDate = formatNoteDate(note.updatedAt);
@@ -44,7 +51,7 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
                 <button
                   type="button"
                   className="btn btn-danger btn-sm"
-                  disabled={isDeleting}
+                  disabled={isDeleting || deleteDisabled}
                   aria-label={`Confirm delete note ${note.title}`}
                   onClick={() => {
                     void handleConfirmDelete();
@@ -66,7 +73,7 @@ export function NoteCard({ note, isDeleting, onDelete }: NoteCardProps): ReactEl
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                disabled={isDeleting}
+                disabled={isDeleting || deleteDisabled}
                 aria-label={`Delete note ${note.title}`}
                 onClick={() => setConfirming(true)}
               >

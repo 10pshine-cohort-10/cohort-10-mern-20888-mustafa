@@ -227,6 +227,7 @@ export function NotesDashboardPage(): ReactElement {
                 key={note.id}
                 note={note}
                 isDeleting={deletingId === note.id}
+                deleteDisabled={deletingId !== null}
                 onDelete={handleDeleteNote}
               />
             ))}
