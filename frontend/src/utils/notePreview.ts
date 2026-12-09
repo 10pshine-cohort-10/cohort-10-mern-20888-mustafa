@@ -26,11 +26,13 @@ export function extractPlainTextPreview(
   }
 
   const normalized = text.replace(/\s+/g, ' ').trim();
-  if (normalized.length <= maxLength) {
+  // Count code points, not UTF-16 units, so an emoji is never cut in half.
+  const chars = Array.from(normalized);
+  if (chars.length <= maxLength) {
     return normalized;
   }
 
-  return `${normalized.slice(0, maxLength).trimEnd()}...`;
+  return `${chars.slice(0, maxLength).join('').trimEnd()}...`;
 }
 
 /**

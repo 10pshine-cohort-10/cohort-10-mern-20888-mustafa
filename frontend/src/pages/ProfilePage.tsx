@@ -13,6 +13,7 @@ export function ProfilePage(): ReactElement {
   const [noteCount, setNoteCount] = useState<number | null>(null);
   const [countError, setCountError] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -72,15 +73,24 @@ export function ProfilePage(): ReactElement {
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);
+    setLogoutError(null);
     try {
       await logout();
-    } catch {
-      // AuthContext clears local state in finally.
+      navigate('/login', { replace: true });
+    } catch (error: unknown) {
+      // logout() keeps the session when the request fails, so stay here and
+      // let the user retry, like the header logout button.
+      if (isMountedRef.current) {
+        setLogoutError(
+          error instanceof ApiError
+            ? error.message
+            : 'Unable to log out right now. Please try again.',
+        );
+      }
     } finally {
       if (isMountedRef.current) {
         setIsLoggingOut(false);
       }
-      navigate('/login', { replace: true });
     }
   };
 
@@ -136,6 +146,13 @@ export function ProfilePage(): ReactElement {
             </dd>
           </div>
         </dl>
+
+        {logoutError && (
+          <div className="alert-banner alert-banner--error" role="alert">
+            <span aria-hidden="true">!</span>
+            <span>{logoutError}</span>
+          </div>
+        )}
 
         <footer className="profile-actions">
           <Link to="/notes" className="btn btn-primary">
