@@ -211,10 +211,12 @@ a {
   align-items: center;
   width: 12px;
   flex-shrink: 0;
-  background: linear-gradient(90deg,
-      var(--color-spine) 0%,
-      var(--color-spine-highlight) 55%,
-      var(--color-spine) 100%);
+  background: linear-gradient(
+    90deg,
+    var(--color-spine) 0%,
+    var(--color-spine-highlight) 55%,
+    var(--color-spine) 100%
+  );
   border-right: 1px dashed var(--color-spine-stitch);
 }
 
@@ -240,10 +242,12 @@ a {
     border-radius: 999px;
     margin-left: 14px;
     position: relative;
-    background: linear-gradient(180deg,
-        var(--color-ring-light) 0%,
-        var(--color-ring-mid) 65%,
-        var(--color-ring-light) 100%);
+    background: linear-gradient(
+      180deg,
+      var(--color-ring-light) 0%,
+      var(--color-ring-mid) 65%,
+      var(--color-ring-light) 100%
+    );
     box-shadow: var(--shadow-ring);
   }
 
@@ -460,9 +464,11 @@ a {
   width: 88px;
   height: 22px;
   border-radius: 3px;
-  background: linear-gradient(180deg,
-      var(--color-tape),
-      color-mix(in srgb, var(--color-tape) 85%, #b08a4a));
+  background: linear-gradient(
+    180deg,
+    var(--color-tape),
+    color-mix(in srgb, var(--color-tape) 85%, #b08a4a)
+  );
   border: 1px solid var(--color-tape-edge);
   box-shadow: 0 1px 2px rgba(60, 40, 20, 0.18);
   pointer-events: none;
@@ -627,7 +633,6 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
-
   *,
   *::before,
   *::after {
@@ -670,9 +675,11 @@ a {
     width: 88px;
     height: 24px;
     transform: translateX(-50%) rotate(-2deg);
-    background: linear-gradient(180deg,
-        var(--color-tape),
-        color-mix(in srgb, var(--color-tape) 85%, #b08a4a));
+    background: linear-gradient(
+      180deg,
+      var(--color-tape),
+      color-mix(in srgb, var(--color-tape) 85%, #b08a4a)
+    );
     border: 1px solid var(--color-tape-edge);
     box-shadow: 0 1px 2px rgba(60, 40, 20, 0.2);
     z-index: 2;
@@ -905,7 +912,6 @@ a {
 }
 
 @media (max-width: 520px) {
-
   .form-field:focus-within .validation-list--two-col,
   .form-field[data-touched='true'] .validation-list--two-col {
     grid-template-columns: 1fr;
@@ -1466,10 +1472,12 @@ a {
   outline: none;
   overflow-wrap: anywhere;
   background:
-    linear-gradient(to right,
+    linear-gradient(
+      to right,
       transparent 2.25rem,
       rgba(190, 70, 60, 0.32) 2.25rem calc(2.25rem + 1px),
-      transparent 0),
+      transparent 0
+    ),
     linear-gradient(transparent calc(100% - 1px), var(--color-paper-line) 0) 0 0 / 100% var(--rule);
   background-attachment: local;
 }
@@ -1528,7 +1536,8 @@ a {
 
 /* Skeleton loading cards & empty journal state */
 .skeleton {
-  background: linear-gradient(90deg, var(--color-tint) 25%, transparent 50%, var(--color-tint) 75%) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, var(--color-tint) 25%, transparent 50%, var(--color-tint) 75%)
+    0 0 / 200% 100%;
   animation: shimmer 1.4s linear infinite;
   border-radius: 4px;
 }
