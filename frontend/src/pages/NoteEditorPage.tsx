@@ -17,7 +17,7 @@ export function NoteEditorPage(): ReactElement {
 
 function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
   const isEditMode = Boolean(noteId);
-  const { logout } = useAuth();
+  const { logout, expireSession } = useAuth();
   const navigate = useNavigate();
 
   const [loadStatus, setLoadStatus] = useState<EditorLoadStatus>(isEditMode ? 'loading' : 'ready');
@@ -75,6 +75,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
+          expireSession();
           void logout().catch(() => {});
           return;
         }
@@ -93,7 +94,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [noteId, logout]);
+  }, [noteId, logout, expireSession]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -137,6 +138,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
+        expireSession();
         void logout().catch(() => {});
         return;
       }
