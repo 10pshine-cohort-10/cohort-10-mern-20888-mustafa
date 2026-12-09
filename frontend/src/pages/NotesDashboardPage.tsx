@@ -232,6 +232,7 @@ export function NotesDashboardPage(): ReactElement {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
+        expireSession();
         void logout().catch(() => {});
         return;
       }
@@ -284,6 +285,7 @@ export function NotesDashboardPage(): ReactElement {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
+        expireSession();
         void logout().catch(() => {});
         return;
       }
