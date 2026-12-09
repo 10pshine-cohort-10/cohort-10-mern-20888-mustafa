@@ -6,7 +6,7 @@ import { listNotes } from '../services/notes';
 import { formatFullNoteDate } from '../utils/notePreview';
 
 export function ProfilePage(): ReactElement {
-  const { user, logout } = useAuth();
+  const { user, logout, expireSession } = useAuth();
   const navigate = useNavigate();
 
   const [noteCount, setNoteCount] = useState<number | null>(null);
@@ -31,6 +31,7 @@ export function ProfilePage(): ReactElement {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
+          expireSession();
           void logout().catch(() => {});
           return;
         }
@@ -44,7 +45,7 @@ export function ProfilePage(): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [logout]);
+  }, [logout, expireSession]);
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);
