@@ -76,7 +76,22 @@ function normalizeEditorHtml(rawHtml: string, textContent: string): string {
   if (textContent.trim().length === 0) {
     return '';
   }
-  return rawHtml;
+  if (typeof DOMParser === 'undefined') {
+    return rawHtml;
+  }
+  // Chromium can wrap new lines in <div>, which the backend strips, so turn
+  // them into paragraphs to keep line breaks after saving.
+  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  const divs = Array.from(doc.body.querySelectorAll('div'));
+  if (divs.length === 0) {
+    return rawHtml;
+  }
+  for (const div of divs) {
+    const paragraph = doc.createElement('p');
+    paragraph.append(...Array.from(div.childNodes));
+    div.replaceWith(paragraph);
+  }
+  return doc.body.innerHTML;
 }
 
 export function RichTextEditor({
@@ -104,6 +119,15 @@ export function RichTextEditor({
     }
     el.innerHTML = sanitizeInitialHtml(initialHtml);
   }, [initialHtml]);
+
+  useEffect(() => {
+    try {
+      // Make Enter create <p> instead of <div> where the browser supports it.
+      document.execCommand('defaultParagraphSeparator', false, 'p');
+    } catch {
+      // Not supported; normalizeEditorHtml still converts <div> blocks.
+    }
+  }, []);
 
   const syncActiveMarks = useCallback((): void => {
     const el = editorRef.current;
