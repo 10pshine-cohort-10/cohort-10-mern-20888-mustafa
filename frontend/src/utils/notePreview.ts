@@ -17,6 +17,7 @@ export function extractPlainTextPreview(
     const doc = new DOMParser().parseFromString(html, 'text/html');
     doc.querySelectorAll('br').forEach((br) => br.replaceWith(' '));
     doc.querySelectorAll('p, li, div, blockquote, pre, h1, h2, h3, h4, h5, h6').forEach((el) => {
+      el.before(' ');
       el.append(' ');
     });
     text = doc.body.textContent ?? '';

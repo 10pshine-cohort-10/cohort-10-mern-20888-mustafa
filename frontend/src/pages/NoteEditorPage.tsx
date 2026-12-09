@@ -4,6 +4,7 @@ import { RichTextEditor } from '../components/RichTextEditor';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { createNote, getNote, updateNote } from '../services/notes';
+import { extractPlainTextPreview } from '../utils/notePreview';
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_CONTENT_LENGTH = 50_000;
@@ -31,18 +32,45 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
 
   const isDirty = title !== initialTitle || content !== initialHtml;
 
+  // Warn about unsaved changes until a save succeeds (successful saves navigate
+  // with navigate(), which is not a link click, so they are not blocked).
   useEffect(() => {
-    if (!isDirty || isSaving) {
+    if (!isDirty) {
       return;
     }
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
       event.preventDefault();
     };
+    // BrowserRouter has no useBlocker, so catch in-app link clicks in the capture
+    // phase, before React Router handles them.
+    const handleLinkClick = (event: MouseEvent): void => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      const anchor = target?.closest<HTMLAnchorElement>('a[href]');
+      if (!anchor || anchor.target === '_blank' || anchor.origin !== window.location.origin) {
+        return;
+      }
+      if (!window.confirm('You have unsaved changes. Leave without saving?')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('click', handleLinkClick, true);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('click', handleLinkClick, true);
     };
-  }, [isDirty, isSaving]);
+  }, [isDirty]);
 
   const isMountedRef = useRef(true);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -179,10 +207,8 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
   }
 
   const trimmedTitleLength = title.trim().length;
-  const plainWordCount = content
-    .replace(/<[^>]*>/g, ' ')
-    .trim()
-    .split(/\s+/)
+  const plainWordCount = extractPlainTextPreview(content, Number.POSITIVE_INFINITY)
+    .split(' ')
     .filter(Boolean).length;
 
   return (
