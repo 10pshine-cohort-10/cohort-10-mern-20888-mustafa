@@ -352,8 +352,11 @@ a {
 
 .nav-links {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
 }
 
 .nav-link {
@@ -386,10 +389,20 @@ a {
   color: var(--color-text);
   padding: 0 0.5rem 0 0.75rem;
   border-left: 1px solid var(--color-surface-border);
+  max-width: 13rem;
+  min-width: 0;
+}
+
+.header-username {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header-avatar {
   display: grid;
+  flex-shrink: 0;
   place-items: center;
   width: 1.65rem;
   height: 1.65rem;
