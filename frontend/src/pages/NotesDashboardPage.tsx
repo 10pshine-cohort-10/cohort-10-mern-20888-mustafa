@@ -12,7 +12,7 @@ const NOTES_PAGE_LIMIT = 12;
 type DashboardStatus = 'loading' | 'success' | 'error';
 
 export function NotesDashboardPage(): ReactElement {
-  const { logout } = useAuth();
+  const { logout, expireSession } = useAuth();
 
   const [notes, setNotes] = useState<NoteDto[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -27,6 +27,7 @@ export function NotesDashboardPage(): ReactElement {
   const shouldFocusHeadingRef = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const deleteAlertRef = useRef<HTMLDivElement>(null);
+  const deleteInFlightRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -60,6 +61,7 @@ export function NotesDashboardPage(): ReactElement {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
+          expireSession();
           void logout().catch(() => {});
           return;
         }
@@ -78,7 +80,7 @@ export function NotesDashboardPage(): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [page, reloadToken, logout]);
+  }, [page, reloadToken, logout, expireSession]);
 
   const handlePageChange = (nextPage: number): void => {
     if (nextPage === page || nextPage < 1) {
@@ -98,6 +100,11 @@ export function NotesDashboardPage(): ReactElement {
   };
 
   const handleDeleteNote = async (noteId: string): Promise<void> => {
+    // Only one delete at a time, so one request can't clear another's busy state.
+    if (deleteInFlightRef.current) {
+      return;
+    }
+    deleteInFlightRef.current = true;
     setDeleteError(null);
     setDeletingId(noteId);
 
@@ -119,6 +126,7 @@ export function NotesDashboardPage(): ReactElement {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
+        expireSession();
         void logout().catch(() => {});
         return;
       }
@@ -142,6 +150,7 @@ export function NotesDashboardPage(): ReactElement {
         deleteAlertRef.current?.focus();
       });
     } finally {
+      deleteInFlightRef.current = false;
       if (isMountedRef.current) {
         setDeletingId(null);
       }
