@@ -38,6 +38,7 @@ function RuleChecklist({ id, touched, rules, columns = 1 }: RuleChecklistProps):
             <span className="validation-icon" aria-hidden="true">
               {icon}
             </span>
+            <span className="sr-only">{rule.passed ? 'Met: ' : 'Not met: '}</span>
             <span>{rule.label}</span>
           </li>
         );
