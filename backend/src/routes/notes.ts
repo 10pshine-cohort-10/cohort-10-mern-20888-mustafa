@@ -70,7 +70,12 @@ function escapeRegexLiteral(value: string): string {
 }
 
 notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
-  const { page, limit, q = '', sort = 'updated' } = parseWithSchema(listNotesQuerySchema, req.query);
+  const {
+    page,
+    limit,
+    q = '',
+    sort = 'updated',
+  } = parseWithSchema(listNotesQuerySchema, req.query);
   const user = getAuthUser(res);
   const skip = (page - 1) * limit;
 
