@@ -8,6 +8,7 @@ import {
   getDraftKey,
   readDraft,
   removeDraft,
+  removeDraftIfUnchanged,
   toCanonicalHtml,
   writeDraft,
 } from '../utils/noteDraft';
@@ -190,6 +191,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
       return;
     }
 
+    const savedDraft = { title, content };
     setIsSaving(true);
     try {
       if (noteId) {
@@ -198,7 +200,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         await createNote({ title: trimmedTitle, content });
       }
       if (draftKey) {
-        removeDraft(draftKey);
+        removeDraftIfUnchanged(draftKey, savedDraft);
       }
       if (isMountedRef.current) {
         navigate('/notes', { replace: true });

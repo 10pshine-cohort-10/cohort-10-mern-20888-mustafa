@@ -115,10 +115,8 @@ notesRouter.get('/export', async (_req: Request, res: Response): Promise<void> =
   res.set('Cache-Control', 'no-store');
 
   try {
-    const notes = await Note.find({ userId: user.id })
-      .sort({ updatedAt: -1, _id: -1 })
-      .limit(1000)
-      .lean();
+    // Export every note the user owns; a capped export would silently drop data.
+    const notes = await Note.find({ userId: user.id }).sort({ updatedAt: -1, _id: -1 }).lean();
 
     res.status(200).json({
       status: 'success',
