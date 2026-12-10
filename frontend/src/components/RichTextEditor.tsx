@@ -30,6 +30,17 @@ const ALLOWED_TAGS = new Set([
   'A',
 ]);
 
+// Removed together with their contents instead of being unwrapped.
+const DROPPED_TAGS = new Set([
+  'SCRIPT',
+  'STYLE',
+  'TEMPLATE',
+  'IFRAME',
+  'OBJECT',
+  'EMBED',
+  'NOSCRIPT',
+]);
+
 /**
  * Mirrors the backend link policy: http(s)/mailto or relative URLs are kept;
  * other schemes (javascript:, data:, ...) and protocol-relative //host are not.
@@ -62,9 +73,14 @@ function sanitizeInitialHtml(rawHtml: string): string {
     for (const child of children) {
       if (child.nodeType === Node.ELEMENT_NODE) {
         const el = child as Element;
+        if (DROPPED_TAGS.has(el.tagName)) {
+          el.remove();
+          continue;
+        }
         if (!ALLOWED_TAGS.has(el.tagName)) {
-          const text = doc.createTextNode(el.textContent ?? '');
-          node.replaceChild(text, el);
+          // Unwrap unknown wrappers (e.g. <span>) but keep allowed formatting inside.
+          cleanNode(el);
+          el.replaceWith(...Array.from(el.childNodes));
           continue;
         }
         for (const attr of Array.from(el.attributes)) {
