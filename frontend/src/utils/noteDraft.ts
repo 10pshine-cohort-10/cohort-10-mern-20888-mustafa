@@ -49,6 +49,17 @@ export function removeDraft(key: string): void {
 }
 
 /**
+ * Removes the stored draft only if it is still the one that was just saved, so a
+ * slow save from an editor the user already left can't delete a newer draft.
+ */
+export function removeDraftIfUnchanged(key: string, saved: NoteDraft): void {
+  const current = readDraft(key);
+  if (current && current.title === saved.title && current.content === saved.content) {
+    removeDraft(key);
+  }
+}
+
+/**
  * Serializes HTML the same way the editor does (e.g. U+00A0 -> &nbsp;) so a
  * server value and its editor round-trip compare equal.
  */
