@@ -38,6 +38,8 @@ export function NotesDashboardPage(): ReactElement {
       setDebouncedQuery((prev) => {
         const next = searchInput.trim();
         if (prev !== next) {
+          // Show loading instead of the previous query's results while fetching.
+          setStatus('loading');
           setPage(1);
         }
         return next;
@@ -248,6 +250,9 @@ export function NotesDashboardPage(): ReactElement {
                 aria-label="Clear search"
                 onClick={() => {
                   setSearchInput('');
+                  if (debouncedQuery !== '') {
+                    setStatus('loading');
+                  }
                   setDebouncedQuery('');
                   setPage(1);
                   searchInputRef.current?.focus();
@@ -266,6 +271,7 @@ export function NotesDashboardPage(): ReactElement {
             className="input sort-select"
             value={sort}
             onChange={(e) => {
+              setStatus('loading');
               setSort(e.target.value as NotesSortOption);
               setPage(1);
             }}
@@ -334,6 +340,9 @@ export function NotesDashboardPage(): ReactElement {
               className="btn btn-secondary"
               onClick={() => {
                 setSearchInput('');
+                if (debouncedQuery !== '') {
+                  setStatus('loading');
+                }
                 setDebouncedQuery('');
                 setPage(1);
               }}
