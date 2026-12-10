@@ -34,7 +34,6 @@ export function ProfilePage(): ReactElement {
         }
         if (error instanceof ApiError && error.status === 401) {
           expireSession();
-          void logout().catch(() => {});
           return;
         }
         setCountError(true);
@@ -47,7 +46,7 @@ export function ProfilePage(): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [logout, expireSession]);
+  }, [expireSession]);
 
   useEffect(() => {
     const socket = connectNotesSocket();
