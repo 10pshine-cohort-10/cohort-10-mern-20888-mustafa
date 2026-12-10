@@ -52,7 +52,9 @@ export function ProfilePage(): ReactElement {
     setLogoutError(null);
     try {
       await logout();
-      navigate('/login', { replace: true });
+      if (isMountedRef.current) {
+        navigate('/login', { replace: true });
+      }
     } catch (error: unknown) {
       // logout() keeps the session when the request fails, so stay here and
       // let the user retry, like the header logout button.
