@@ -218,7 +218,6 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 401) {
         expireSession();
-        void logout().catch(() => {});
         return;
       }
       setDeleteError(
@@ -271,7 +270,6 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 401) {
         expireSession();
-        void logout().catch(() => {});
         return;
       }
       const message =
