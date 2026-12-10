@@ -8,7 +8,36 @@ import { deleteNote, exportNotes, importNotes, listNotes } from '../services/not
 import type { CreateNoteInput, NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
 
 const NOTES_PAGE_LIMIT = 12;
-const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_NOTES = 5_000;
+// Each request stays under the server's limits: 100 notes and a 2 MB JSON body.
+const MAX_NOTES_PER_REQUEST = 100;
+const MAX_REQUEST_BYTES = 1_500_000;
+
+/** Splits notes into batches that respect the import endpoint's count and size limits. */
+function chunkNotesForImport(notes: CreateNoteInput[]): CreateNoteInput[][] {
+  const encoder = new TextEncoder();
+  const batches: CreateNoteInput[][] = [];
+  let current: CreateNoteInput[] = [];
+  let currentBytes = 0;
+  for (const note of notes) {
+    const noteBytes = encoder.encode(JSON.stringify(note)).length + 1;
+    if (
+      current.length > 0 &&
+      (current.length >= MAX_NOTES_PER_REQUEST || currentBytes + noteBytes > MAX_REQUEST_BYTES)
+    ) {
+      batches.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(note);
+    currentBytes += noteBytes;
+  }
+  if (current.length > 0) {
+    batches.push(current);
+  }
+  return batches;
+}
 
 function parseImportedNotes(rawText: string): CreateNoteInput[] {
   let parsed: unknown;
@@ -27,8 +56,10 @@ function parseImportedNotes(rawText: string): CreateNoteInput[] {
     throw new Error('No notes found in file. Expected an array of notes.');
   }
 
-  if (candidateList.length > 100) {
-    throw new Error('Cannot import more than 100 notes at once.');
+  if (candidateList.length > MAX_IMPORT_NOTES) {
+    throw new Error(
+      `Cannot import more than ${MAX_IMPORT_NOTES.toLocaleString('en-US')} notes at once.`,
+    );
   }
 
   return candidateList.map((entry, index) => {
@@ -242,8 +273,8 @@ export function NotesDashboardPage(): ReactElement {
     setDeleteError(null);
     setTransferNotice(null);
 
-    if (file.size > MAX_IMPORT_BYTES) {
-      setDeleteError('Import file is too large (maximum 2 MB).');
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setDeleteError('Import file is too large (maximum 10 MB).');
       event.target.value = '';
       requestAnimationFrame(() => {
         deleteAlertRef.current?.focus();
@@ -252,16 +283,21 @@ export function NotesDashboardPage(): ReactElement {
     }
 
     setIsImporting(true);
+    let importedCount = 0;
+    let totalCount = 0;
     try {
       const text = await file.text();
       const parsed = parseImportedNotes(text);
-      const result = await importNotes(parsed);
+      totalCount = parsed.length;
+      // Send in batches so large exports can be re-imported; stop at the first failure.
+      for (const batch of chunkNotesForImport(parsed)) {
+        const result = await importNotes(batch);
+        importedCount += result.importedCount;
+      }
       if (!isMountedRef.current) {
         return;
       }
-      setTransferNotice(
-        `Imported ${result.importedCount} ${result.importedCount === 1 ? 'note' : 'notes'}.`,
-      );
+      setTransferNotice(`Imported ${importedCount} ${importedCount === 1 ? 'note' : 'notes'}.`);
       setPage(1);
       setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
@@ -272,10 +308,18 @@ export function NotesDashboardPage(): ReactElement {
         expireSession();
         return;
       }
-      const message =
+      const reason =
         error instanceof ApiError || error instanceof Error
           ? error.message
           : 'Unable to import notes right now.';
+      const message =
+        importedCount > 0
+          ? `Imported ${importedCount} of ${totalCount} notes, then stopped: ${reason}`
+          : reason;
+      if (importedCount > 0) {
+        setPage(1);
+        setReloadToken((prev) => prev + 1);
+      }
       setDeleteError(message);
       requestAnimationFrame(() => {
         deleteAlertRef.current?.focus();
