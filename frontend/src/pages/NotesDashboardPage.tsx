@@ -12,7 +12,7 @@ const NOTES_PAGE_LIMIT = 12;
 type DashboardStatus = 'loading' | 'success' | 'error';
 
 export function NotesDashboardPage(): ReactElement {
-  const { logout, expireSession } = useAuth();
+  const { expireSession } = useAuth();
 
   const [notes, setNotes] = useState<NoteDto[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -62,7 +62,6 @@ export function NotesDashboardPage(): ReactElement {
         }
         if (error instanceof ApiError && error.status === 401) {
           expireSession();
-          void logout().catch(() => {});
           return;
         }
         const message =
@@ -80,7 +79,7 @@ export function NotesDashboardPage(): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [page, reloadToken, logout, expireSession]);
+  }, [page, reloadToken, expireSession]);
 
   const handlePageChange = (nextPage: number): void => {
     if (nextPage === page || nextPage < 1) {
@@ -117,7 +116,7 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (isLastItemOnLaterPage) {
         setStatus('loading');
-        setPage((prev) => prev - 1);
+        setPage((prev) => Math.max(1, prev - 1));
       } else {
         setReloadToken((prev) => prev + 1);
       }
@@ -127,14 +126,13 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 401) {
         expireSession();
-        void logout().catch(() => {});
         return;
       }
       if (error instanceof ApiError && error.status === 404) {
         // Note is already gone on the server; treat it as removed and refetch.
         if (isLastItemOnLaterPage) {
           setStatus('loading');
-          setPage((prev) => prev - 1);
+          setPage((prev) => Math.max(1, prev - 1));
         } else {
           setReloadToken((prev) => prev + 1);
         }

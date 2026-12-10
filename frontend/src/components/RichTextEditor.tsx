@@ -31,6 +31,23 @@ const ALLOWED_TAGS = new Set([
 ]);
 
 /**
+ * Mirrors the backend link policy: http(s)/mailto or relative URLs are kept;
+ * other schemes (javascript:, data:, ...) and protocol-relative //host are not.
+ */
+function isSafeHref(value: string): boolean {
+  // Browsers ignore whitespace/control characters inside schemes ("java\tscript:").
+  const compact = Array.from(value)
+    .filter((ch) => ch.charCodeAt(0) > 0x20)
+    .join('');
+  // "//host", "\\host" and mixes are protocol-relative.
+  if (/^[\\/]{2}/.test(compact)) {
+    return false;
+  }
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(compact);
+  return !scheme || /^(https?|mailto)$/i.test(scheme[1]);
+}
+
+/**
  * Strips disallowed tags and event attributes before hydrating contentEditable.
  * The backend also enforces sanitize-html on every read and write.
  */
@@ -56,7 +73,7 @@ function sanitizeInitialHtml(rawHtml: string): string {
             el.tagName === 'A' &&
             (attrName === 'href' || attrName === 'target' || attrName === 'rel')
           ) {
-            if (attrName === 'href' && !/^(https?:|mailto:)/i.test(attr.value.trim())) {
+            if (attrName === 'href' && !isSafeHref(attr.value)) {
               el.removeAttribute(attr.name);
             }
           } else {
@@ -79,19 +96,23 @@ function normalizeEditorHtml(rawHtml: string, textContent: string): string {
   if (typeof DOMParser === 'undefined') {
     return rawHtml;
   }
-  // Chromium can wrap new lines in <div>, which the backend strips, so turn
-  // them into paragraphs to keep line breaks after saving.
+  // Chromium can wrap new lines in <div> and strike-through in <strike>; the
+  // backend strips both, so convert them to <p> and <s> before saving.
   const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
-  const divs = Array.from(doc.body.querySelectorAll('div'));
-  if (divs.length === 0) {
-    return rawHtml;
+  const replacements: Array<[string, string]> = [
+    ['div', 'p'],
+    ['strike', 's'],
+  ];
+  let changed = false;
+  for (const [from, to] of replacements) {
+    for (const el of Array.from(doc.body.querySelectorAll(from))) {
+      const next = doc.createElement(to);
+      next.append(...Array.from(el.childNodes));
+      el.replaceWith(next);
+      changed = true;
+    }
   }
-  for (const div of divs) {
-    const paragraph = doc.createElement('p');
-    paragraph.append(...Array.from(div.childNodes));
-    div.replaceWith(paragraph);
-  }
-  return doc.body.innerHTML;
+  return changed ? doc.body.innerHTML : rawHtml;
 }
 
 export function RichTextEditor({
