@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { createNote, getNote, updateNote } from '../services/notes';
+import {
+  getDraftKey,
+  readDraft,
+  removeDraft,
+  toCanonicalHtml,
+  writeDraft,
+} from '../utils/noteDraft';
 import { extractPlainTextPreview } from '../utils/notePreview';
 
 const MAX_TITLE_LENGTH = 200;
@@ -18,19 +25,41 @@ export function NoteEditorPage(): ReactElement {
 
 function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
   const isEditMode = Boolean(noteId);
-  const { logout, expireSession } = useAuth();
+  const { user, expireSession } = useAuth();
   const navigate = useNavigate();
+  const draftKey = user ? getDraftKey(user.id, noteId) : null;
+
+  // A new note starts from any draft left in this tab (Back, reload, 401).
+  const [startDraft] = useState(() => (!noteId && draftKey ? readDraft(draftKey) : null));
 
   const [loadStatus, setLoadStatus] = useState<EditorLoadStatus>(isEditMode ? 'loading' : 'ready');
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(startDraft?.title ?? '');
   const [initialTitle, setInitialTitle] = useState('');
   const [initialHtml, setInitialHtml] = useState('');
-  const [content, setContent] = useState('');
+  const [content, setContent] = useState(startDraft?.content ?? '');
+  // What the editor is hydrated with; differs from initialHtml when a draft is restored.
+  const [seedHtml, setSeedHtml] = useState(startDraft?.content ?? '');
+  const [editorKey, setEditorKey] = useState(0);
+  const [draftRestored, setDraftRestored] = useState(startDraft !== null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const isDirty = title !== initialTitle || content !== initialHtml;
+  const canonicalInitialHtml = useMemo(() => toCanonicalHtml(initialHtml), [initialHtml]);
+  const canonicalContent = useMemo(() => toCanonicalHtml(content), [content]);
+  const isDirty = title !== initialTitle || canonicalContent !== canonicalInitialHtml;
+
+  // Keep a recoverable copy of unsaved changes; drop it once nothing is unsaved.
+  useEffect(() => {
+    if (!draftKey || loadStatus !== 'ready') {
+      return;
+    }
+    if (isDirty) {
+      writeDraft(draftKey, { title, content });
+    } else {
+      removeDraft(draftKey);
+    }
+  }, [draftKey, loadStatus, isDirty, title, content]);
 
   // Warn about unsaved changes until a save succeeds (successful saves navigate
   // with navigate(), which is not a link click, so they are not blocked).
@@ -62,6 +91,10 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
       if (!window.confirm('You have unsaved changes. Leave without saving?')) {
         event.preventDefault();
         event.stopPropagation();
+        return;
+      }
+      if (draftKey) {
+        removeDraft(draftKey);
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -70,7 +103,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       document.removeEventListener('click', handleLinkClick, true);
     };
-  }, [isDirty]);
+  }, [isDirty, draftKey]);
 
   const isMountedRef = useRef(true);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -92,10 +125,17 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         if (!isMountedRef.current || controller.signal.aborted) {
           return;
         }
-        setTitle(note.title);
         setInitialTitle(note.title);
         setInitialHtml(note.content);
-        setContent(note.content);
+        const draft = draftKey ? readDraft(draftKey) : null;
+        const hasDraft =
+          draft !== null &&
+          (draft.title !== note.title ||
+            toCanonicalHtml(draft.content) !== toCanonicalHtml(note.content));
+        setTitle(hasDraft ? draft.title : note.title);
+        setContent(hasDraft ? draft.content : note.content);
+        setSeedHtml(hasDraft ? draft.content : note.content);
+        setDraftRestored(hasDraft);
         setLoadError(null);
         setLoadStatus('ready');
       } catch (error: unknown) {
@@ -104,7 +144,6 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         }
         if (error instanceof ApiError && error.status === 401) {
           expireSession();
-          void logout().catch(() => {});
           return;
         }
         const message =
@@ -122,7 +161,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [noteId, logout, expireSession]);
+  }, [noteId, draftKey, expireSession]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -158,6 +197,9 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
       } else {
         await createNote({ title: trimmedTitle, content });
       }
+      if (draftKey) {
+        removeDraft(draftKey);
+      }
       if (isMountedRef.current) {
         navigate('/notes', { replace: true });
       }
@@ -166,8 +208,8 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
+        // The draft effect has already stored unsaved changes for after re-login.
         expireSession();
-        void logout().catch(() => {});
         return;
       }
       const message =
@@ -206,6 +248,17 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
     );
   }
 
+  const handleDiscardDraft = (): void => {
+    if (draftKey) {
+      removeDraft(draftKey);
+    }
+    setTitle(initialTitle);
+    setContent(initialHtml);
+    setSeedHtml(initialHtml);
+    setEditorKey((prev) => prev + 1);
+    setDraftRestored(false);
+  };
+
   const trimmedTitleLength = title.trim().length;
   const plainWordCount = extractPlainTextPreview(content, Number.POSITIVE_INFINITY)
     .split(' ')
@@ -231,6 +284,21 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
             void handleSubmit(e);
           }}
         >
+          {draftRestored && (
+            <div className="alert-banner alert-banner--success" role="status">
+              <span aria-hidden="true">✓</span>
+              <span>Restored your unsaved changes from earlier.</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={isSaving}
+                onClick={handleDiscardDraft}
+              >
+                Discard
+              </button>
+            </div>
+          )}
+
           {submitError && (
             <div
               ref={alertRef}
@@ -272,10 +340,11 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
               Content
             </span>
             <RichTextEditor
+              key={editorKey}
               id="note-content"
               labelledBy="note-content-label"
               describedBy="editor-status-text"
-              initialHtml={initialHtml}
+              initialHtml={seedHtml}
               disabled={isSaving}
               onChange={setContent}
             />

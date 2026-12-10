@@ -203,7 +203,8 @@ a {
     3px 0 0 -1px var(--color-surface-sunk),
     6px 0 0 -2px var(--color-surface-border),
     var(--shadow-paper);
-  overflow: hidden;
+  /* clip (not hidden) so this box never becomes the sticky scroll container */
+  overflow: clip;
   border: 1px solid var(--color-surface-border);
   background-color: var(--color-paper);
 }
