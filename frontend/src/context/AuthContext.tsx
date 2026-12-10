@@ -102,15 +102,30 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     }
   }, []);
 
-  const logout = useCallback(async (): Promise<void> => {
-    const versionAtStart = sessionVersionRef.current;
-    await apiRequest<ApiMessageResponse>('/api/auth/logout', {
-      method: 'POST',
-    });
-    if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
-      setUser(null);
-      setStatus('unauthenticated');
+  const pendingLogoutRef = useRef<Promise<void> | null>(null);
+
+  const logout = useCallback((): Promise<void> => {
+    // Header and profile buttons share one request, so a late duplicate can't
+    // clear the cookie of a login that happened in between.
+    if (pendingLogoutRef.current) {
+      return pendingLogoutRef.current;
     }
+    const versionAtStart = sessionVersionRef.current;
+    const request = (async (): Promise<void> => {
+      try {
+        await apiRequest<ApiMessageResponse>('/api/auth/logout', {
+          method: 'POST',
+        });
+        if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
+          setUser(null);
+          setStatus('unauthenticated');
+        }
+      } finally {
+        pendingLogoutRef.current = null;
+      }
+    })();
+    pendingLogoutRef.current = request;
+    return request;
   }, []);
 
   const expireSession = useCallback((): void => {
