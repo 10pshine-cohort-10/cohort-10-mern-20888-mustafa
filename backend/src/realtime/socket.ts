@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
@@ -12,11 +13,35 @@ export interface NotesChangedEvent {
   action: NotesChangeAction;
 }
 
-interface SocketData {
-  userId?: string;
+interface ServerToClientEvents {
+  'notes:changed': (event: NotesChangedEvent) => void;
 }
 
-let ioInstance: SocketIOServer | null = null;
+type ClientToServerEvents = Record<string, never>;
+type InterServerEvents = Record<string, never>;
+
+interface SocketData {
+  userId: string;
+  sessionRoom: string;
+  expiresAtMs: number;
+}
+
+type NotesSocketServer = SocketIOServer<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  InterServerEvents,
+  SocketData
+>;
+
+interface VerifiedSession {
+  userId: string;
+  expiresAtMs: number;
+}
+
+// setTimeout can't wait longer than ~24.8 days.
+const MAX_TIMER_MS = 2_147_483_647;
+
+let ioInstance: NotesSocketServer | null = null;
 
 function readCookieValue(cookieHeader: string | undefined, name: string): string | undefined {
   if (!cookieHeader) {
@@ -28,21 +53,29 @@ function readCookieValue(cookieHeader: string | undefined, name: string): string
     if (idx === -1) continue;
     const key = pair.slice(0, idx).trim();
     if (key === name) {
-      return decodeURIComponent(pair.slice(idx + 1).trim());
+      // A malformed value (e.g. a lone "%") must reject the handshake, not crash the process.
+      try {
+        return decodeURIComponent(pair.slice(idx + 1).trim());
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;
 }
 
-export function verifySocketToken(token: string | undefined): string | undefined {
+function verifySession(token: string | undefined): VerifiedSession | undefined {
   if (!token) {
     return undefined;
   }
   try {
     const payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
     if (typeof payload === 'string') return undefined;
-    const { sub } = payload;
-    return typeof sub === 'string' && /^[0-9a-f]{24}$/i.test(sub) ? sub : undefined;
+    const { sub, exp } = payload;
+    if (typeof sub !== 'string' || !/^[0-9a-f]{24}$/i.test(sub) || typeof exp !== 'number') {
+      return undefined;
+    }
+    return { userId: sub, expiresAtMs: exp * 1000 };
   } catch {
     return undefined;
   }
@@ -52,8 +85,13 @@ export function userRoom(userId: string): string {
   return `user:${userId}`;
 }
 
-export function initSocketServer(httpServer: HttpServer): SocketIOServer {
-  const io = new SocketIOServer(httpServer, {
+// One room per login cookie, so logout can disconnect just that browser session.
+function sessionRoom(token: string): string {
+  return `session:${createHash('sha256').update(token).digest('hex')}`;
+}
+
+export function initSocketServer(httpServer: HttpServer): NotesSocketServer {
+  const io: NotesSocketServer = new SocketIOServer(httpServer, {
     cors: {
       origin: env.CLIENT_ORIGIN,
       credentials: true,
@@ -62,11 +100,12 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
 
   io.use((socket, next) => {
     const token = readCookieValue(socket.handshake.headers.cookie, COOKIE_NAME);
-    const userId = verifySocketToken(token);
-    if (!userId) {
+    const session = verifySession(token);
+    if (!token || !session || session.expiresAtMs <= Date.now()) {
       next(new Error('Unauthorized'));
       return;
     }
+    const { userId } = session;
 
     User.exists({ _id: userId })
       .then((exists) => {
@@ -74,7 +113,9 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           next(new Error('Unauthorized'));
           return;
         }
-        (socket.data as SocketData).userId = userId;
+        socket.data.userId = userId;
+        socket.data.sessionRoom = sessionRoom(token);
+        socket.data.expiresAtMs = session.expiresAtMs;
         next();
       })
       .catch((err: unknown) => {
@@ -84,12 +125,20 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   });
 
   io.on('connection', (socket) => {
-    const { userId } = socket.data as SocketData;
-    if (!userId) {
-      socket.disconnect(true);
-      return;
-    }
-    void socket.join(userRoom(userId));
+    const { userId, sessionRoom: room, expiresAtMs } = socket.data;
+    void socket.join([userRoom(userId), room]);
+
+    // Stop delivering events once the login token expires.
+    const expiryTimer = setTimeout(
+      () => {
+        socket.disconnect(true);
+      },
+      Math.min(Math.max(expiresAtMs - Date.now(), 0), MAX_TIMER_MS),
+    );
+    expiryTimer.unref();
+    socket.on('disconnect', () => {
+      clearTimeout(expiryTimer);
+    });
   });
 
   ioInstance = io;
@@ -103,11 +152,17 @@ export function emitNotesChanged(userId: string, event: NotesChangedEvent): void
   ioInstance.to(userRoom(userId)).emit('notes:changed', event);
 }
 
-export function disconnectUserSockets(userId: string): void {
+/** Disconnects only the sockets opened with this login cookie (one browser session). */
+export function disconnectSessionSockets(token: string): void {
   if (!ioInstance) {
     return;
   }
-  ioInstance.in(userRoom(userId)).disconnectSockets(true);
+  ioInstance.in(sessionRoom(token)).disconnectSockets(true);
+}
+
+/** Closes every live socket, e.g. at shutdown, so upgraded connections can't keep the server open. */
+export function disconnectAllSockets(): void {
+  ioInstance?.disconnectSockets(true);
 }
 
 export async function closeSocketServer(): Promise<void> {

@@ -221,9 +221,13 @@ export function NotesDashboardPage(): ReactElement {
         setReloadToken((prev) => prev + 1);
       }
     };
+    // Events aren't replayed, so refetch whenever the socket (re)connects to catch
+    // changes made before joining the room or while disconnected.
+    socket.on('connect', handleNotesChanged);
     socket.on('notes:changed', handleNotesChanged);
 
     return () => {
+      socket.off('connect', handleNotesChanged);
       socket.off('notes:changed', handleNotesChanged);
       socket.disconnect();
     };
@@ -373,19 +377,16 @@ export function NotesDashboardPage(): ReactElement {
     setDeleteError(null);
     setDeletingId(noteId);
 
-    const isLastItemOnLaterPage = notes.length === 1 && page > 1;
+    // After a delete just refetch: the list request already steps back a page when
+    // the current one no longer exists, so a socket-triggered refetch racing this
+    // response can't move the page twice.
 
     try {
       await deleteNote(noteId);
       if (!isMountedRef.current) {
         return;
       }
-      if (isLastItemOnLaterPage) {
-        setStatus('loading');
-        setPage((prev) => Math.max(1, prev - 1));
-      } else {
-        setReloadToken((prev) => prev + 1);
-      }
+      setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
       if (!isMountedRef.current) {
         return;
@@ -396,12 +397,7 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 404) {
         // Note is already gone on the server; treat it as removed and refetch.
-        if (isLastItemOnLaterPage) {
-          setStatus('loading');
-          setPage((prev) => Math.max(1, prev - 1));
-        } else {
-          setReloadToken((prev) => prev + 1);
-        }
+        setReloadToken((prev) => prev + 1);
         return;
       }
 
