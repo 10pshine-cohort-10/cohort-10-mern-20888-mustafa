@@ -160,9 +160,13 @@ export function disconnectSessionSockets(token: string): void {
   ioInstance.in(sessionRoom(token)).disconnectSockets(true);
 }
 
-/** Closes every live socket, e.g. at shutdown, so upgraded connections can't keep the server open. */
-export function disconnectAllSockets(): void {
-  ioInstance?.disconnectSockets(true);
+/**
+ * Drops every live connection at the transport level, so upgraded WebSockets can't
+ * keep the server open at shutdown. Clients see a lost connection (not a server
+ * disconnect) and reconnect on their own once the API is back.
+ */
+export function dropSocketConnections(): void {
+  ioInstance?.engine.close();
 }
 
 export async function closeSocketServer(): Promise<void> {
