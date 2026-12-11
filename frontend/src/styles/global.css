@@ -594,7 +594,8 @@ a {
 }
 
 .input::placeholder {
-  color: var(--color-text-faint);
+  /* muted (not faint) keeps placeholder hints above 4.5:1 contrast */
+  color: var(--color-text-muted);
 }
 
 .input:focus {
