@@ -108,6 +108,15 @@ export function NotesDashboardPage(): ReactElement {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const deleteAlertRef = useRef<HTMLDivElement>(null);
   const deleteInFlightRef = useRef(false);
+  const importAbortRef = useRef<AbortController | null>(null);
+
+  // Leaving the page (including logout) stops any import still sending batches,
+  // so later batches can't run under a different session.
+  useEffect(() => {
+    return () => {
+      importAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -298,6 +307,8 @@ export function NotesDashboardPage(): ReactElement {
       return;
     }
 
+    const controller = new AbortController();
+    importAbortRef.current = controller;
     setIsImporting(true);
     let importedCount = 0;
     let totalCount = 0;
@@ -307,17 +318,20 @@ export function NotesDashboardPage(): ReactElement {
       totalCount = parsed.length;
       // Send in batches so large exports can be re-imported; stop at the first failure.
       for (const batch of chunkNotesForImport(parsed)) {
-        const result = await importNotes(batch);
+        if (controller.signal.aborted) {
+          return;
+        }
+        const result = await importNotes(batch, controller.signal);
         importedCount += result.importedCount;
       }
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || controller.signal.aborted) {
         return;
       }
       setTransferNotice(`Imported ${importedCount} ${importedCount === 1 ? 'note' : 'notes'}.`);
       setPage(1);
       setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || controller.signal.aborted) {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
