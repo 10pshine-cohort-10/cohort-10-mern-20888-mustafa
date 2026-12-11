@@ -56,6 +56,12 @@ export const importNotesSchema = z.strictObject({
     .array(createNoteSchema)
     .min(1, 'Provide at least 1 note to import')
     .max(100, 'Cannot import more than 100 notes at once'),
+  // Account that started the import, so a batch can't land in another account
+  // if a different user logs in (in another tab) while the import is running.
+  expectedUserId: z
+    .string()
+    .regex(/^[0-9a-f]{24}$/i, 'Invalid account id')
+    .optional(),
 });
 
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;

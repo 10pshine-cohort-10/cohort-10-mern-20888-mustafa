@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { Error as MongooseError } from 'mongoose';
+import { Error as MongooseError, Types } from 'mongoose';
 import type { z } from 'zod';
+import { logger } from '../config/logger';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { Note } from '../models/Note';
 import {
@@ -137,15 +138,23 @@ notesRouter.get('/export', async (_req: Request, res: Response): Promise<void> =
 });
 
 notesRouter.post('/import', async (req: Request, res: Response): Promise<void> => {
-  const { notes } = parseWithSchema(importNotesSchema, req.body);
+  const { notes, expectedUserId } = parseWithSchema(importNotesSchema, req.body);
   const user = getAuthUser(res);
 
+  if (expectedUserId !== undefined && expectedUserId !== user.id) {
+    throw new AppError(409, 'A different account is now signed in, so the import was stopped.');
+  }
+
+  // Ids are assigned up front so a batch that fails part-way can be rolled back:
+  // each batch is then all-or-nothing and the reported count is exact.
+  const docs = notes.map((item) => ({
+    _id: new Types.ObjectId(),
+    userId: user.id,
+    title: item.title,
+    content: item.content,
+  }));
+
   try {
-    const docs = notes.map((item) => ({
-      userId: user.id,
-      title: item.title,
-      content: item.content,
-    }));
     const created = await Note.insertMany(docs, { ordered: true });
 
     res.status(201).json({
@@ -156,6 +165,11 @@ notesRouter.post('/import', async (req: Request, res: Response): Promise<void> =
       },
     });
   } catch (error: unknown) {
+    await Note.deleteMany({ _id: { $in: docs.map((doc) => doc._id) }, userId: user.id }).catch(
+      (rollbackError: unknown) => {
+        logger.error({ err: rollbackError }, 'Failed to roll back a partial import batch');
+      },
+    );
     handleNoteDbError(error);
   }
 });
