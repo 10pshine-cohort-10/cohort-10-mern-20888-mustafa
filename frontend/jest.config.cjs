@@ -1,4 +1,5 @@
 /* global module */
+/** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: 'jsdom',
   setupFiles: ['<rootDir>/jest.polyfills.cjs'],

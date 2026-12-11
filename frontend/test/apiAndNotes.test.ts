@@ -50,49 +50,42 @@ describe('api and notes services', () => {
       updatedAt: '2026-12-07T00:00:00.000Z',
     };
 
-    const fetchMock = jest.fn().mockImplementation(async (url: string) => {
-      if (url.includes('/api/notes/export')) {
-        return {
-          ok: true,
-          json: async () => ({
-            status: 'success',
-            data: { exportedAt: '2026-12-07T00:00:00.000Z', notes: [sampleNote] },
-          }),
-        } as unknown as Response;
+    const ok = (data: unknown): Response =>
+      ({ ok: true, json: async () => ({ status: 'success', data }) }) as unknown as Response;
+
+    // Only the exact method + path each service should call gets a response;
+    // anything else fails the test, so a wrong URL or verb can't pass silently.
+    const fetchMock = jest.fn(async (input: string, init?: RequestInit): Promise<Response> => {
+      const { pathname } = new URL(input, 'http://localhost');
+      const route = `${init?.method ?? 'GET'} ${pathname}`;
+      switch (route) {
+        case 'GET /api/notes':
+          return ok({
+            notes: [sampleNote],
+            pagination: { page: 1, limit: 12, total: 1, totalPages: 1 },
+          });
+        case 'GET /api/notes/n1':
+        case 'POST /api/notes':
+        case 'PATCH /api/notes/n1':
+          return ok({ note: sampleNote });
+        case 'DELETE /api/notes/n1':
+          return ok(undefined);
+        case 'GET /api/notes/export':
+          return ok({ exportedAt: '2026-12-07T00:00:00.000Z', notes: [sampleNote] });
+        case 'POST /api/notes/import':
+          return ok({ importedCount: 1, notes: [sampleNote] });
+        default:
+          throw new Error(`Unexpected request: ${route}`);
       }
-      if (url.includes('/api/notes/import')) {
-        return {
-          ok: true,
-          json: async () => ({
-            status: 'success',
-            data: { importedCount: 1, notes: [sampleNote] },
-          }),
-        } as unknown as Response;
-      }
-      if (url.includes('/api/notes?')) {
-        return {
-          ok: true,
-          json: async () => ({
-            status: 'success',
-            data: {
-              notes: [sampleNote],
-              pagination: { page: 1, limit: 12, total: 1, totalPages: 1 },
-            },
-          }),
-        } as unknown as Response;
-      }
-      if (url.endsWith('/api/notes/n1')) {
-        return {
-          ok: true,
-          json: async () => ({ status: 'success', data: { note: sampleNote } }),
-        } as unknown as Response;
-      }
-      return {
-        ok: true,
-        json: async () => ({ status: 'success', data: { note: sampleNote } }),
-      } as unknown as Response;
     });
-    globalThis.fetch = fetchMock;
+    const sentBody = (method: string, path: string): unknown => {
+      const call = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          init?.method === method && new URL(url, 'http://localhost').pathname === path,
+      );
+      return call?.[1]?.body === undefined ? undefined : JSON.parse(String(call[1].body));
+    };
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const listed = await listNotes(1, 12, undefined, { q: 'coffee', sort: 'title' });
     expect(listed.notes).toHaveLength(1);
@@ -104,5 +97,16 @@ describe('api and notes services', () => {
     await expect(deleteNote('n1')).resolves.toBeUndefined();
     expect((await exportNotes()).notes).toHaveLength(1);
     expect((await importNotes([{ title: 'Title', content: '' }])).importedCount).toBe(1);
+
+    expect(sentBody('POST', '/api/notes')).toEqual({ title: 'Title', content: '<p>Body</p>' });
+    expect(sentBody('PATCH', '/api/notes/n1')).toEqual({ title: 'Updated' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/notes\/n1$/),
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    expect(sentBody('POST', '/api/notes/import')).toEqual({
+      notes: [{ title: 'Title', content: '' }],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 });

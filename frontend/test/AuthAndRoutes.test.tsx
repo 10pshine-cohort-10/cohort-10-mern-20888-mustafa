@@ -7,20 +7,26 @@ import { LoginPage } from '../src/pages/LoginPage';
 import { ProfilePage } from '../src/pages/ProfilePage';
 import { SignupPage } from '../src/pages/SignupPage';
 import { ApiError } from '../src/services/api';
+import type * as ApiModule from '../src/services/api';
+import type * as NotesModule from '../src/services/notes';
 
-const mockApiRequest = jest.fn();
-const mockListNotes = jest.fn();
+// apiRequest is generic, so its mock resolves to unknown and each test supplies the payload.
+const mockApiRequest = jest.fn<Promise<unknown>, Parameters<typeof ApiModule.apiRequest>>();
+const mockListNotes = jest.fn<
+  ReturnType<typeof NotesModule.listNotes>,
+  Parameters<typeof NotesModule.listNotes>
+>();
 
 jest.mock('../src/services/api', () => {
-  const actual = jest.requireActual('../src/services/api');
+  const actual = jest.requireActual<typeof ApiModule>('../src/services/api');
   return {
     ...actual,
-    apiRequest: (...args: unknown[]) => mockApiRequest(...args),
+    apiRequest: (...args: Parameters<typeof ApiModule.apiRequest>) => mockApiRequest(...args),
   };
 });
 
 jest.mock('../src/services/notes', () => ({
-  listNotes: (...args: unknown[]) => mockListNotes(...args),
+  listNotes: (...args: Parameters<typeof NotesModule.listNotes>) => mockListNotes(...args),
 }));
 
 jest.mock('../src/services/socket', () => ({

@@ -5,24 +5,36 @@ import { AuthProvider } from '../src/context/AuthContext';
 import { NoteEditorPage } from '../src/pages/NoteEditorPage';
 import { NotesDashboardPage } from '../src/pages/NotesDashboardPage';
 import { ApiError } from '../src/services/api';
+import type * as ApiModule from '../src/services/api';
+import type * as NotesModule from '../src/services/notes';
 
-const mockApiRequest = jest.fn();
-const mockListNotes = jest.fn();
-const mockDeleteNote = jest.fn();
-const mockCreateNote = jest.fn();
+// apiRequest is generic, so its mock resolves to unknown and each test supplies the payload.
+const mockApiRequest = jest.fn<Promise<unknown>, Parameters<typeof ApiModule.apiRequest>>();
+const mockListNotes = jest.fn<
+  ReturnType<typeof NotesModule.listNotes>,
+  Parameters<typeof NotesModule.listNotes>
+>();
+const mockDeleteNote = jest.fn<
+  ReturnType<typeof NotesModule.deleteNote>,
+  Parameters<typeof NotesModule.deleteNote>
+>();
+const mockCreateNote = jest.fn<
+  ReturnType<typeof NotesModule.createNote>,
+  Parameters<typeof NotesModule.createNote>
+>();
 
 jest.mock('../src/services/api', () => {
-  const actual = jest.requireActual('../src/services/api');
+  const actual = jest.requireActual<typeof ApiModule>('../src/services/api');
   return {
     ...actual,
-    apiRequest: (...args: unknown[]) => mockApiRequest(...args),
+    apiRequest: (...args: Parameters<typeof ApiModule.apiRequest>) => mockApiRequest(...args),
   };
 });
 
 jest.mock('../src/services/notes', () => ({
-  listNotes: (...args: unknown[]) => mockListNotes(...args),
-  deleteNote: (...args: unknown[]) => mockDeleteNote(...args),
-  createNote: (...args: unknown[]) => mockCreateNote(...args),
+  listNotes: (...args: Parameters<typeof NotesModule.listNotes>) => mockListNotes(...args),
+  deleteNote: (...args: Parameters<typeof NotesModule.deleteNote>) => mockDeleteNote(...args),
+  createNote: (...args: Parameters<typeof NotesModule.createNote>) => mockCreateNote(...args),
   exportNotes: jest.fn(),
   importNotes: jest.fn(),
   getNote: jest.fn(),

@@ -1,4 +1,10 @@
 /* global module */
+/**
+ * Jest runs CommonJS, where `import.meta` is a syntax error, so rewrite it to
+ * `{ env: process.env }` (only `import.meta.env` is used in src).
+ * @param {{ types: typeof import('@babel/core').types }} api
+ * @returns {import('@babel/core').PluginObj}
+ */
 function replaceImportMeta({ types: t }) {
   return {
     visitor: {
@@ -18,6 +24,7 @@ function replaceImportMeta({ types: t }) {
   };
 }
 
+/** @type {import('@babel/core').TransformOptions} */
 module.exports = {
   presets: [
     ['@babel/preset-env', { targets: { node: 'current' } }],
