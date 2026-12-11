@@ -108,6 +108,15 @@ export function NotesDashboardPage(): ReactElement {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const deleteAlertRef = useRef<HTMLDivElement>(null);
   const deleteInFlightRef = useRef(false);
+  const importAbortRef = useRef<AbortController | null>(null);
+
+  // Leaving the page (including logout) stops any import still sending batches,
+  // so later batches can't run under a different session.
+  useEffect(() => {
+    return () => {
+      importAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -212,9 +221,13 @@ export function NotesDashboardPage(): ReactElement {
         setReloadToken((prev) => prev + 1);
       }
     };
+    // Events aren't replayed, so refetch whenever the socket (re)connects to catch
+    // changes made before joining the room or while disconnected.
+    socket.on('connect', handleNotesChanged);
     socket.on('notes:changed', handleNotesChanged);
 
     return () => {
+      socket.off('connect', handleNotesChanged);
       socket.off('notes:changed', handleNotesChanged);
       socket.disconnect();
     };
@@ -298,6 +311,8 @@ export function NotesDashboardPage(): ReactElement {
       return;
     }
 
+    const controller = new AbortController();
+    importAbortRef.current = controller;
     setIsImporting(true);
     let importedCount = 0;
     let totalCount = 0;
@@ -307,17 +322,20 @@ export function NotesDashboardPage(): ReactElement {
       totalCount = parsed.length;
       // Send in batches so large exports can be re-imported; stop at the first failure.
       for (const batch of chunkNotesForImport(parsed)) {
-        const result = await importNotes(batch);
+        if (controller.signal.aborted) {
+          return;
+        }
+        const result = await importNotes(batch, controller.signal);
         importedCount += result.importedCount;
       }
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || controller.signal.aborted) {
         return;
       }
       setTransferNotice(`Imported ${importedCount} ${importedCount === 1 ? 'note' : 'notes'}.`);
       setPage(1);
       setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || controller.signal.aborted) {
         return;
       }
       if (error instanceof ApiError && error.status === 401) {
@@ -359,19 +377,16 @@ export function NotesDashboardPage(): ReactElement {
     setDeleteError(null);
     setDeletingId(noteId);
 
-    const isLastItemOnLaterPage = notes.length === 1 && page > 1;
+    // After a delete just refetch: the list request already steps back a page when
+    // the current one no longer exists, so a socket-triggered refetch racing this
+    // response can't move the page twice.
 
     try {
       await deleteNote(noteId);
       if (!isMountedRef.current) {
         return;
       }
-      if (isLastItemOnLaterPage) {
-        setStatus('loading');
-        setPage((prev) => Math.max(1, prev - 1));
-      } else {
-        setReloadToken((prev) => prev + 1);
-      }
+      setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
       if (!isMountedRef.current) {
         return;
@@ -382,12 +397,7 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 404) {
         // Note is already gone on the server; treat it as removed and refetch.
-        if (isLastItemOnLaterPage) {
-          setStatus('loading');
-          setPage((prev) => Math.max(1, prev - 1));
-        } else {
-          setReloadToken((prev) => prev + 1);
-        }
+        setReloadToken((prev) => prev + 1);
         return;
       }
 

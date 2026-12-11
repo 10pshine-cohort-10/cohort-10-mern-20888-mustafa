@@ -159,6 +159,9 @@ notesRouter.post('/import', async (req: Request, res: Response): Promise<void> =
       },
     });
   } catch (error: unknown) {
+    // insertMany stops at the first failed write but keeps earlier ones (no
+    // transactions on a standalone MongoDB), so let open tabs refetch the truth.
+    emitNotesChanged(user.id, { action: 'imported' });
     handleNoteDbError(error);
   }
 });
@@ -174,7 +177,6 @@ notesRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
-    emitNotesChanged(user.id, { action: 'updated' });
 
     res.status(200).json({
       status: 'success',

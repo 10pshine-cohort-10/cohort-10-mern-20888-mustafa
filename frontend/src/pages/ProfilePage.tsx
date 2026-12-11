@@ -18,18 +18,23 @@ export function ProfilePage(): ReactElement {
 
   useEffect(() => {
     isMountedRef.current = true;
-    const controller = new AbortController();
+    let controller: AbortController | null = null;
 
-    async function loadSummary(): Promise<void> {
+    // Initial load, socket events and reconnects all use this; starting a new
+    // request cancels the previous one, so an older response can't overwrite a newer count.
+    const refreshCount = async (): Promise<void> => {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
       try {
-        const data = await listNotes(1, 1, controller.signal);
-        if (!isMountedRef.current || controller.signal.aborted) {
+        const data = await listNotes(1, 1, current.signal);
+        if (!isMountedRef.current || current.signal.aborted) {
           return;
         }
         setNoteCount(data.pagination.total);
         setCountError(false);
       } catch (error: unknown) {
-        if (!isMountedRef.current || controller.signal.aborted) {
+        if (!isMountedRef.current || current.signal.aborted) {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
@@ -38,37 +43,25 @@ export function ProfilePage(): ReactElement {
         }
         setCountError(true);
       }
-    }
+    };
 
-    void loadSummary();
+    void refreshCount();
+
+    const socket = connectNotesSocket();
+    const handleRefresh = (): void => {
+      void refreshCount();
+    };
+    socket.on('connect', handleRefresh);
+    socket.on('notes:changed', handleRefresh);
 
     return () => {
       isMountedRef.current = false;
-      controller.abort();
-    };
-  }, [expireSession]);
-
-  useEffect(() => {
-    const socket = connectNotesSocket();
-    const handleNotesChanged = (): void => {
-      void listNotes(1, 1)
-        .then((data) => {
-          if (isMountedRef.current) {
-            setNoteCount(data.pagination.total);
-            setCountError(false);
-          }
-        })
-        .catch(() => {
-          // Ignore transient sync errors; initial fetch handles 401/error state.
-        });
-    };
-    socket.on('notes:changed', handleNotesChanged);
-
-    return () => {
-      socket.off('notes:changed', handleNotesChanged);
+      controller?.abort();
+      socket.off('connect', handleRefresh);
+      socket.off('notes:changed', handleRefresh);
       socket.disconnect();
     };
-  }, []);
+  }, [expireSession]);
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);

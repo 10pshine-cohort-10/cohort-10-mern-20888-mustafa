@@ -5,7 +5,7 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { Note } from './models/Note';
 import { User } from './models/User';
-import { closeSocketServer, initSocketServer } from './realtime/socket';
+import { closeSocketServer, disconnectAllSockets, initSocketServer } from './realtime/socket';
 
 // how long running requests get to finish before their connections are cut
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -18,10 +18,14 @@ function shutdown(server: Server, signal: NodeJS.Signals): void {
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down');
 
+  // open WebSockets would keep server.close() waiting forever, so end them first
+  disconnectAllSockets();
+
   // fallback: if requests do not finish in time, cut their connections so the process can end
   const forceTimer = setTimeout(() => {
     logger.error('Shutdown timed out, closing the remaining connections');
     process.exitCode = 1;
+    disconnectAllSockets();
     server.closeAllConnections();
   }, SHUTDOWN_TIMEOUT_MS);
   forceTimer.unref();
@@ -33,7 +37,6 @@ function shutdown(server: Server, signal: NodeJS.Signals): void {
   // stop accepting new connections; the callback runs when the last request has finished
   server.close((closeError) => {
     clearInterval(sweep);
-    clearTimeout(forceTimer);
     if (closeError) {
       logger.error({ err: closeError }, 'Failed to close the server');
       process.exitCode = 1;
@@ -41,9 +44,12 @@ function shutdown(server: Server, signal: NodeJS.Signals): void {
     void closeSocketServer()
       .then(() => disconnectDb())
       .then(() => {
+        // keep the fallback armed until socket and database cleanup are done
+        clearTimeout(forceTimer);
         logger.info('Shutdown complete');
       })
       .catch((err: unknown) => {
+        clearTimeout(forceTimer);
         logger.error({ err }, 'Failed to close the database connection');
         process.exitCode = 1;
       });
