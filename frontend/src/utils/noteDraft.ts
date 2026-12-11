@@ -61,11 +61,13 @@ export function removeDraftIfUnchanged(key: string, saved: NoteDraft): void {
 
 /**
  * Serializes HTML the same way the editor does (e.g. U+00A0 -> &nbsp;) so a
- * server value and its editor round-trip compare equal.
+ * server value and its editor round-trip compare equal. Markup without any
+ * text (such as <p><br></p>) counts as empty, like the editor's own output.
  */
 export function toCanonicalHtml(html: string): string {
   if (!html || typeof DOMParser === 'undefined') {
     return html;
   }
-  return new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  return (body.textContent ?? '').trim().length === 0 ? '' : body.innerHTML;
 }
