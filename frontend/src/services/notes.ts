@@ -98,10 +98,11 @@ export async function exportNotes(signal?: AbortSignal): Promise<NotesExportPayl
 export async function importNotes(
   notes: CreateNoteInput[],
   signal?: AbortSignal,
+  expectedUserId?: string,
 ): Promise<NotesImportPayload> {
   const res = await apiRequest<ApiSuccessResponse<NotesImportPayload>>('/api/notes/import', {
     method: 'POST',
-    body: JSON.stringify({ notes }),
+    body: JSON.stringify({ notes, expectedUserId }),
     signal,
   });
   return res.data;

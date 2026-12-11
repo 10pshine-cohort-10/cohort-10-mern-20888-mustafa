@@ -84,7 +84,7 @@ function parseImportedNotes(rawText: string): CreateNoteInput[] {
 type DashboardStatus = 'loading' | 'success' | 'error';
 
 export function NotesDashboardPage(): ReactElement {
-  const { expireSession } = useAuth();
+  const { user, expireSession } = useAuth();
 
   const [notes, setNotes] = useState<NoteDto[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -313,6 +313,9 @@ export function NotesDashboardPage(): ReactElement {
 
     const controller = new AbortController();
     importAbortRef.current = controller;
+    // Every batch names the account that started the import; the API rejects it
+    // if another account has logged in since (e.g. in another tab).
+    const startedBy = user?.id;
     setIsImporting(true);
     let importedCount = 0;
     let totalCount = 0;
@@ -325,7 +328,7 @@ export function NotesDashboardPage(): ReactElement {
         if (controller.signal.aborted) {
           return;
         }
-        const result = await importNotes(batch, controller.signal);
+        const result = await importNotes(batch, controller.signal, startedBy);
         importedCount += result.importedCount;
       }
       if (!isMountedRef.current || controller.signal.aborted) {
@@ -346,11 +349,11 @@ export function NotesDashboardPage(): ReactElement {
         error instanceof ApiError || error instanceof Error
           ? error.message
           : 'Unable to import notes right now.';
-      // importedCount only counts confirmed batches; the failed batch may still
-      // have saved some notes, so say so and refresh to show what was stored.
+      // The API rolls back a failed batch, so importedCount is exact. Importing the
+      // same file again would re-add the notes already saved, so say so.
       const message =
         importedCount > 0
-          ? `At least ${importedCount} of ${totalCount} notes were imported before it stopped: ${reason} Check your notes before importing this file again, so nothing is duplicated.`
+          ? `Imported ${importedCount} of ${totalCount} notes, then stopped: ${reason} The rest were not saved; remove the imported notes from the file before trying again, so nothing is duplicated.`
           : reason;
       if (importedCount > 0) {
         setPage(1);
