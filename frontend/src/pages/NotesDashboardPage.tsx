@@ -346,14 +346,16 @@ export function NotesDashboardPage(): ReactElement {
         error instanceof ApiError || error instanceof Error
           ? error.message
           : 'Unable to import notes right now.';
+      // importedCount only counts confirmed batches; the failed batch may still
+      // have saved some notes, so say so and refresh to show what was stored.
       const message =
         importedCount > 0
-          ? `Imported ${importedCount} of ${totalCount} notes, then stopped: ${reason}`
+          ? `At least ${importedCount} of ${totalCount} notes were imported before it stopped: ${reason} Check your notes before importing this file again, so nothing is duplicated.`
           : reason;
       if (importedCount > 0) {
         setPage(1);
-        setReloadToken((prev) => prev + 1);
       }
+      setReloadToken((prev) => prev + 1);
       setDeleteError(message);
       requestAnimationFrame(() => {
         deleteAlertRef.current?.focus();
@@ -498,7 +500,7 @@ export function NotesDashboardPage(): ReactElement {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={isExporting || status !== 'success' || (pagination?.total ?? 0) === 0}
+            disabled={isExporting || status !== 'success'}
             onClick={() => {
               void handleExportNotes();
             }}
