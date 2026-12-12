@@ -38,3 +38,22 @@ export interface PaginationMeta {
   total: number;
   totalPages: number;
 }
+
+export interface NotesListPayload {
+  notes: NoteDto[];
+  pagination: PaginationMeta;
+}
+
+export interface NotePayload {
+  note: NoteDto;
+}
+
+export interface CreateNoteInput {
+  title: string;
+  content: string;
+}
+
+export interface UpdateNoteInput {
+  title?: string;
+  content?: string;
+}
