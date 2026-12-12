@@ -26,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const isMountedRef = useRef(true);
+  // Bumped on every login/expiry so a slow logout can't clear a newer session.
+  const sessionVersionRef = useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -68,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
       method: 'POST',
       body: JSON.stringify(input),
     });
+    sessionVersionRef.current += 1;
     if (isMountedRef.current) {
       setUser(res.data.user);
       setStatus('authenticated');
@@ -87,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
         method: 'POST',
         body: JSON.stringify({ email: input.email, password: input.password }),
       });
+      sessionVersionRef.current += 1;
       if (isMountedRef.current) {
         setUser(loginRes.data.user);
         setStatus('authenticated');
@@ -99,13 +103,20 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
+    const versionAtStart = sessionVersionRef.current;
     await apiRequest<ApiMessageResponse>('/api/auth/logout', {
       method: 'POST',
     });
-    if (isMountedRef.current) {
+    if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
       setUser(null);
       setStatus('unauthenticated');
     }
+  }, []);
+
+  const expireSession = useCallback((): void => {
+    sessionVersionRef.current += 1;
+    setUser(null);
+    setStatus('unauthenticated');
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -115,8 +126,9 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
       login,
       signup,
       logout,
+      expireSession,
     }),
-    [user, status, login, signup, logout],
+    [user, status, login, signup, logout, expireSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
