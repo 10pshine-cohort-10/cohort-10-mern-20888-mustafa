@@ -26,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const isMountedRef = useRef(true);
+  // Bumped on every login/expiry so a slow logout can't clear a newer session.
+  const sessionVersionRef = useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -63,11 +65,21 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     };
   }, []);
 
+  const pendingLogoutRef = useRef<Promise<void> | null>(null);
+
+  // A logout still in flight could clear the cookie a newer login just set,
+  // so logins wait for it to finish first (its failure doesn't matter here).
+  const waitForPendingLogout = async (): Promise<void> => {
+    await pendingLogoutRef.current?.catch(() => undefined);
+  };
+
   const login = useCallback(async (input: LoginInput): Promise<AuthUser> => {
+    await waitForPendingLogout();
     const res = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(input),
     });
+    sessionVersionRef.current += 1;
     if (isMountedRef.current) {
       setUser(res.data.user);
       setStatus('authenticated');
@@ -83,10 +95,12 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     // /api/auth/signup creates the account without setting the session cookie,
     // so log in right after to establish the HttpOnly cookie session.
     try {
+      await waitForPendingLogout();
       const loginRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: input.email, password: input.password }),
       });
+      sessionVersionRef.current += 1;
       if (isMountedRef.current) {
         setUser(loginRes.data.user);
         setStatus('authenticated');
@@ -98,14 +112,34 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     }
   }, []);
 
-  const logout = useCallback(async (): Promise<void> => {
-    await apiRequest<ApiMessageResponse>('/api/auth/logout', {
-      method: 'POST',
-    });
-    if (isMountedRef.current) {
-      setUser(null);
-      setStatus('unauthenticated');
+  const logout = useCallback((): Promise<void> => {
+    // Header and profile buttons share one request, so a late duplicate can't
+    // clear the cookie of a login that happened in between.
+    if (pendingLogoutRef.current) {
+      return pendingLogoutRef.current;
     }
+    const versionAtStart = sessionVersionRef.current;
+    const request = (async (): Promise<void> => {
+      try {
+        await apiRequest<ApiMessageResponse>('/api/auth/logout', {
+          method: 'POST',
+        });
+        if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
+          setUser(null);
+          setStatus('unauthenticated');
+        }
+      } finally {
+        pendingLogoutRef.current = null;
+      }
+    })();
+    pendingLogoutRef.current = request;
+    return request;
+  }, []);
+
+  const expireSession = useCallback((): void => {
+    sessionVersionRef.current += 1;
+    setUser(null);
+    setStatus('unauthenticated');
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -115,8 +149,9 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
       login,
       signup,
       logout,
+      expireSession,
     }),
-    [user, status, login, signup, logout],
+    [user, status, login, signup, logout, expireSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

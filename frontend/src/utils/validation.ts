@@ -105,7 +105,7 @@ export function validateConfirmPassword(
   return [
     {
       id: 'confirm-match',
-      label: 'Passwords match',
+      label: confirmPassword.length === 0 ? 'Must match password' : 'Passwords match',
       passed: confirmPassword.length > 0 && password === confirmPassword,
     },
   ];
@@ -113,7 +113,7 @@ export function validateConfirmPassword(
 
 export function getPasswordStrength(password: string): PasswordStrengthResult {
   if (password.length === 0) {
-    return { score: 0, level: 'weak', label: 'Empty' };
+    return { score: 0, level: 'weak', label: 'Not set yet' };
   }
 
   let checks = 0;
