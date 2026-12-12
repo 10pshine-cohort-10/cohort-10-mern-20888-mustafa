@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { ThemeToggle } from './ThemeToggle';
@@ -20,8 +20,11 @@ export function Layout({
 }: LayoutProps): ReactElement {
   const { user, status, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const isAuthPage = location.pathname === '/login' || location.pathname === '/signup';
+  const userInitial = user?.username.trim().charAt(0).toUpperCase() || '?';
 
   const handleLogout = async (): Promise<void> => {
     setIsLoggingOut(true);
@@ -52,7 +55,7 @@ export function Layout({
 
         <div className="journal-page">
           <header className="journal-header">
-            <div className="journal-header-inner">
+            <div className="container journal-header-inner">
               <div className="brand-group">
                 <NavLink to={status === 'authenticated' ? '/notes' : '/'} className="brand-link">
                   {brandTitle}
@@ -67,12 +70,18 @@ export function Layout({
                       <NavLink to="/notes" className={navLinkClass}>
                         Notes
                       </NavLink>
+                      <NavLink to="/profile" className={navLinkClass}>
+                        Profile
+                      </NavLink>
                       <span className="header-user" aria-label={`Signed in as ${user.username}`}>
-                        {user.username}
+                        <span className="header-avatar" aria-hidden="true">
+                          {userInitial}
+                        </span>
+                        <span className="header-username">{user.username}</span>
                       </span>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-ghost btn-sm"
                         disabled={isLoggingOut}
                         onClick={() => {
                           void handleLogout();
@@ -81,7 +90,7 @@ export function Layout({
                         {isLoggingOut ? 'Logging out...' : 'Log out'}
                       </button>
                     </>
-                  ) : status === 'unauthenticated' ? (
+                  ) : status === 'unauthenticated' && !isAuthPage ? (
                     <>
                       <NavLink to="/login" className={navLinkClass}>
                         Log in

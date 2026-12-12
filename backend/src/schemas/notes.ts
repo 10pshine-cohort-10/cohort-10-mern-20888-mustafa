@@ -41,11 +41,30 @@ export const updateNoteSchema = z
     message: 'Provide a title or content to update',
   });
 
+export const NOTES_SORT_VALUES = ['updated', 'created', 'title'] as const;
+export type NotesSortOption = (typeof NOTES_SORT_VALUES)[number];
+
 export const listNotesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().max(100).optional(),
+  sort: z.enum(NOTES_SORT_VALUES).optional(),
+});
+
+export const importNotesSchema = z.strictObject({
+  notes: z
+    .array(createNoteSchema)
+    .min(1, 'Provide at least 1 note to import')
+    .max(100, 'Cannot import more than 100 notes at once'),
+  // Account that started the import, so a batch can't land in another account
+  // if a different user logs in (in another tab) while the import is running.
+  expectedUserId: z
+    .string()
+    .regex(/^[0-9a-f]{24}$/i, 'Invalid account id')
+    .optional(),
 });
 
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
 export type UpdateNoteInput = z.infer<typeof updateNoteSchema>;
 export type ListNotesQuery = z.infer<typeof listNotesQuerySchema>;
+export type ImportNotesInput = z.infer<typeof importNotesSchema>;

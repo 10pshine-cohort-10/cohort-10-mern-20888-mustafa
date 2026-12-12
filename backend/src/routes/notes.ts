@@ -1,14 +1,18 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { Error as MongooseError } from 'mongoose';
+import { Error as MongooseError, Types } from 'mongoose';
 import type { z } from 'zod';
+import { logger } from '../config/logger';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { Note } from '../models/Note';
+import { emitNotesChanged } from '../realtime/socket';
 import {
   createNoteSchema,
+  importNotesSchema,
   listNotesQuerySchema,
   objectIdSchema,
   updateNoteSchema,
+  type NotesSortOption,
 } from '../schemas/notes';
 import { AppError } from '../utils/AppError';
 import { toNoteResponse } from '../utils/sanitize';
@@ -48,6 +52,7 @@ notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
       title,
       content,
     });
+    emitNotesChanged(user.id, { action: 'created' });
 
     res.status(201).json({
       status: 'success',
@@ -58,21 +63,38 @@ notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+const NOTES_SORT_MAP: Record<NotesSortOption, Record<string, 1 | -1>> = {
+  updated: { updatedAt: -1, _id: -1 },
+  created: { createdAt: -1, _id: -1 },
+  title: { title: 1, updatedAt: -1, _id: -1 },
+};
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
-  const { page, limit } = parseWithSchema(listNotesQuerySchema, req.query);
+  const {
+    page,
+    limit,
+    q = '',
+    sort = 'updated',
+  } = parseWithSchema(listNotesQuerySchema, req.query);
   const user = getAuthUser(res);
   const skip = (page - 1) * limit;
+
+  const filter: { userId: string; $or?: Array<Record<string, RegExp>> } = { userId: user.id };
+  if (q.length > 0) {
+    const pattern = new RegExp(escapeRegexLiteral(q), 'i');
+    filter.$or = [{ title: pattern }, { content: pattern }];
+  }
 
   res.set('Cache-Control', 'no-store');
 
   try {
     const [notes, total] = await Promise.all([
-      Note.find({ userId: user.id })
-        .sort({ updatedAt: -1, _id: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Note.countDocuments({ userId: user.id }),
+      Note.find(filter).sort(NOTES_SORT_MAP[sort]).skip(skip).limit(limit).lean(),
+      Note.countDocuments(filter),
     ]);
 
     const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
@@ -85,6 +107,74 @@ notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.get('/export', async (_req: Request, res: Response): Promise<void> => {
+  const user = getAuthUser(res);
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    // Export every note the user owns; a capped export would silently drop data.
+    const notes = await Note.find({ userId: user.id }).sort({ updatedAt: -1, _id: -1 }).lean();
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        exportedAt: new Date().toISOString(),
+        notes: notes.map((note) => {
+          const clean = toNoteResponse(note);
+          return {
+            title: clean.title,
+            content: clean.content,
+            createdAt: clean.createdAt,
+            updatedAt: clean.updatedAt,
+          };
+        }),
+      },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
+notesRouter.post('/import', async (req: Request, res: Response): Promise<void> => {
+  const { notes, expectedUserId } = parseWithSchema(importNotesSchema, req.body);
+  const user = getAuthUser(res);
+
+  if (expectedUserId !== undefined && expectedUserId !== user.id) {
+    throw new AppError(409, 'A different account is now signed in, so the import was stopped.');
+  }
+
+  // Ids are assigned up front so a batch that fails part-way can be rolled back:
+  // each batch is then all-or-nothing and the reported count is exact.
+  const docs = notes.map((item) => ({
+    _id: new Types.ObjectId(),
+    userId: user.id,
+    title: item.title,
+    content: item.content,
+  }));
+
+  try {
+    const created = await Note.insertMany(docs, { ordered: true });
+    emitNotesChanged(user.id, { action: 'imported' });
+
+    res.status(201).json({
+      status: 'success',
+      data: {
+        importedCount: created.length,
+        notes: created.map(toNoteResponse),
+      },
+    });
+  } catch (error: unknown) {
+    await Note.deleteMany({ _id: { $in: docs.map((doc) => doc._id) }, userId: user.id }).catch(
+      (rollbackError: unknown) => {
+        logger.error({ err: rollbackError }, 'Failed to roll back a partial import batch');
+        // Some notes from this batch may remain, so let open tabs refetch the truth.
+        emitNotesChanged(user.id, { action: 'imported' });
+      },
+    );
     handleNoteDbError(error);
   }
 });
@@ -129,6 +219,7 @@ notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => 
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'updated' });
 
     res.status(200).json({
       status: 'success',
@@ -148,6 +239,7 @@ notesRouter.delete('/:id', async (req: Request, res: Response): Promise<void> =>
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'deleted' });
 
     res.status(200).json({
       status: 'success',

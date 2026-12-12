@@ -4,6 +4,7 @@ import { logger } from '../config/logger';
 import { loginLimiter, signupLimiter } from '../middleware/rateLimit';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { User } from '../models/User';
+import { disconnectSessionSockets } from '../realtime/socket';
 import { loginSchema, signupSchema } from '../schemas/auth';
 import { AppError } from '../utils/AppError';
 import { COOKIE_NAME, clearCookieOptions, cookieOptions, signToken } from '../utils/token';
@@ -82,7 +83,13 @@ authRouter.get('/me', requireAuth, (_req, res) => {
 });
 
 // no login needed, so an expired session can still log out
-authRouter.post('/logout', (_req, res) => {
+authRouter.post('/logout', (req, res) => {
+  const cookies = req.cookies as Record<string, unknown> | undefined;
+  const rawToken = cookies?.[COOKIE_NAME];
+  // Only this browser session's sockets; other logged-in browsers keep live updates.
+  if (typeof rawToken === 'string' && rawToken.length > 0) {
+    disconnectSessionSockets(rawToken);
+  }
   res.clearCookie(COOKIE_NAME, clearCookieOptions);
   res.status(200).json({ status: 'success', message: 'Logged out' });
 });
