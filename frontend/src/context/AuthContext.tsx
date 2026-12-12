@@ -48,12 +48,12 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
         if (!isMountedRef.current || controller.signal.aborted) {
           return;
         }
-        // 401 means there is no active session, not an unexpected error.
-        if (!(error instanceof ApiError && error.status === 401)) {
-          // Non-401 failures still leave the user unauthenticated on initial load.
+        // Only a confirmed 401 establishes the signed-out state; keep transient
+        // failures unresolved so a valid session is not treated as logged out.
+        if (error instanceof ApiError && error.status === 401) {
+          setUser(null);
+          setStatus('unauthenticated');
         }
-        setUser(null);
-        setStatus('unauthenticated');
       }
     }
 
@@ -104,15 +104,12 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
 
   const logout = useCallback(async (): Promise<void> => {
     const versionAtStart = sessionVersionRef.current;
-    try {
-      await apiRequest<ApiMessageResponse>('/api/auth/logout', {
-        method: 'POST',
-      });
-    } finally {
-      if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
-        setUser(null);
-        setStatus('unauthenticated');
-      }
+    await apiRequest<ApiMessageResponse>('/api/auth/logout', {
+      method: 'POST',
+    });
+    if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
+      setUser(null);
+      setStatus('unauthenticated');
     }
   }, []);
 
