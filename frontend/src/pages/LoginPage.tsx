@@ -73,11 +73,18 @@ export function LoginPage(): ReactElement {
   return (
     <div className="auth-layout">
       <section className="auth-intro">
-        <h1 className="auth-intro-title">Paper Notes</h1>
-        <p className="auth-intro-tagline">your thoughts, written beautifully</p>
-        <p className="auth-intro-welcome">
-          Welcome back. Open your notebook to pick up right where you left off.
-        </p>
+        <div>
+          <h1 className="auth-intro-title">Paper Notes</h1>
+          <p className="auth-intro-tagline">your thoughts, written beautifully</p>
+          <p className="auth-intro-welcome">
+            Welcome back. Open your notebook to pick up right where you left off.
+          </p>
+        </div>
+        <ul className="auth-intro-highlights" aria-label="Highlights">
+          <li>Private per-user notebook</li>
+          <li>Rich text on ruled paper</li>
+          <li>Light Paper &amp; Dark Night themes</li>
+        </ul>
       </section>
 
       <section className="card card--taped" aria-label="Log in form">
@@ -126,6 +133,7 @@ export function LoginPage(): ReactElement {
               name="email"
               type="email"
               autoComplete="email"
+              placeholder="you@example.com"
               className="input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -144,6 +152,7 @@ export function LoginPage(): ReactElement {
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
+                placeholder="Enter your password"
                 className="input"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -164,6 +173,13 @@ export function LoginPage(): ReactElement {
           <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
             {isSubmitting ? 'Logging in...' : 'Log in'}
           </button>
+
+          <p className="auth-switch-hint">
+            New here?{' '}
+            <Link to="/signup" className="auth-switch-link">
+              Create an account
+            </Link>
+          </p>
         </form>
       </section>
     </div>

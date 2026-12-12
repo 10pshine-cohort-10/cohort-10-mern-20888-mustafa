@@ -9,6 +9,7 @@ import {
   listNotesQuerySchema,
   objectIdSchema,
   updateNoteSchema,
+  type NotesSortOption,
 } from '../schemas/notes';
 import { AppError } from '../utils/AppError';
 import { toNoteResponse } from '../utils/sanitize';
@@ -58,21 +59,38 @@ notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+const NOTES_SORT_MAP: Record<NotesSortOption, Record<string, 1 | -1>> = {
+  updated: { updatedAt: -1, _id: -1 },
+  created: { createdAt: -1, _id: -1 },
+  title: { title: 1, updatedAt: -1, _id: -1 },
+};
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 notesRouter.get('/', async (req: Request, res: Response): Promise<void> => {
-  const { page, limit } = parseWithSchema(listNotesQuerySchema, req.query);
+  const {
+    page,
+    limit,
+    q = '',
+    sort = 'updated',
+  } = parseWithSchema(listNotesQuerySchema, req.query);
   const user = getAuthUser(res);
   const skip = (page - 1) * limit;
+
+  const filter: { userId: string; $or?: Array<Record<string, RegExp>> } = { userId: user.id };
+  if (q.length > 0) {
+    const pattern = new RegExp(escapeRegexLiteral(q), 'i');
+    filter.$or = [{ title: pattern }, { content: pattern }];
+  }
 
   res.set('Cache-Control', 'no-store');
 
   try {
     const [notes, total] = await Promise.all([
-      Note.find({ userId: user.id })
-        .sort({ updatedAt: -1, _id: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Note.countDocuments({ userId: user.id }),
+      Note.find(filter).sort(NOTES_SORT_MAP[sort]).skip(skip).limit(limit).lean(),
+      Note.countDocuments(filter),
     ]);
 
     const totalPages = total === 0 ? 0 : Math.ceil(total / limit);

@@ -41,9 +41,14 @@ export const updateNoteSchema = z
     message: 'Provide a title or content to update',
   });
 
+export const NOTES_SORT_VALUES = ['updated', 'created', 'title'] as const;
+export type NotesSortOption = (typeof NOTES_SORT_VALUES)[number];
+
 export const listNotesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().max(100).optional(),
+  sort: z.enum(NOTES_SORT_VALUES).optional(),
 });
 
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
