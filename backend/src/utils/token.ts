@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { CookieOptions } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
@@ -13,9 +14,12 @@ export const cookieOptions: CookieOptions = {
 };
 
 export function signToken(userId: string): string {
+  // jwtid makes every login token unique, even two logins in the same second,
+  // so each browser gets its own socket session room.
   return jwt.sign({}, env.JWT_SECRET, {
     algorithm: 'HS256',
     subject: userId,
+    jwtid: randomUUID(),
     expiresIn: TOKEN_MAX_AGE_MS / 1000,
   });
 }

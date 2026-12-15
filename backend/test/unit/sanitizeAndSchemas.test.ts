@@ -182,5 +182,13 @@ describe('Unit: sanitization, schemas, AppError, and token utils', () => {
       expect(decoded.iat).to.be.a('number');
       expect((decoded.exp as number) - (decoded.iat as number)).to.equal(3600);
     });
+
+    it('gives two tokens for the same user in the same second different ids', () => {
+      const first = signToken('507f1f77bcf86cd799439011');
+      const second = signToken('507f1f77bcf86cd799439011');
+      expect(first).to.not.equal(second);
+      const decoded = jwt.decode(first) as jwt.JwtPayload;
+      expect(decoded.jti).to.be.a('string');
+    });
   });
 });
