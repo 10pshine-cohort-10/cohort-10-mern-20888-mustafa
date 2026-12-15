@@ -362,19 +362,16 @@ export function NotesDashboardPage(): ReactElement {
     setDeleteError(null);
     setDeletingId(noteId);
 
-    const isLastItemOnLaterPage = notes.length === 1 && page > 1;
+    // After a delete just refetch: the list request already steps back a page when
+    // the current one no longer exists, so a page change made meanwhile (sort,
+    // search) can't be moved again or left loading.
 
     try {
       await deleteNote(noteId);
       if (!isMountedRef.current) {
         return;
       }
-      if (isLastItemOnLaterPage) {
-        setStatus('loading');
-        setPage((prev) => Math.max(1, prev - 1));
-      } else {
-        setReloadToken((prev) => prev + 1);
-      }
+      setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
       if (!isMountedRef.current) {
         return;
@@ -385,12 +382,7 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 404) {
         // Note is already gone on the server; treat it as removed and refetch.
-        if (isLastItemOnLaterPage) {
-          setStatus('loading');
-          setPage((prev) => Math.max(1, prev - 1));
-        } else {
-          setReloadToken((prev) => prev + 1);
-        }
+        setReloadToken((prev) => prev + 1);
         return;
       }
 
