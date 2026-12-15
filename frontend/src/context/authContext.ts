@@ -25,6 +25,8 @@ export interface AuthContextValue {
   login: (input: LoginInput) => Promise<AuthUser>;
   signup: (input: SignupInput) => Promise<SignupResult>;
   logout: () => Promise<void>;
+  /** Clears the local session immediately, e.g. after the API answers 401. */
+  expireSession: () => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined);
