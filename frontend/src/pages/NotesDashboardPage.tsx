@@ -5,7 +5,7 @@ import { Pagination } from '../components/Pagination';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { deleteNote, listNotes } from '../services/notes';
-import type { NoteDto, PaginationMeta } from '../types/api';
+import type { NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
 
 const NOTES_PAGE_LIMIT = 12;
 
@@ -22,12 +22,57 @@ export function NotesDashboardPage(): ReactElement {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [sort, setSort] = useState<NotesSortOption>('updated');
 
   const isMountedRef = useRef(true);
   const shouldFocusHeadingRef = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const deleteAlertRef = useRef<HTMLDivElement>(null);
   const deleteInFlightRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery((prev) => {
+        const next = searchInput.trim();
+        if (prev !== next) {
+          // Show loading instead of the previous query's results while fetching.
+          setStatus('loading');
+          setPage(1);
+        }
+        return next;
+      });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [searchInput]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -35,7 +80,10 @@ export function NotesDashboardPage(): ReactElement {
 
     async function fetchPage(): Promise<void> {
       try {
-        const data = await listNotes(page, NOTES_PAGE_LIMIT, controller.signal);
+        const data = await listNotes(page, NOTES_PAGE_LIMIT, controller.signal, {
+          q: debouncedQuery,
+          sort,
+        });
         if (!isMountedRef.current || controller.signal.aborted) {
           return;
         }
@@ -79,7 +127,7 @@ export function NotesDashboardPage(): ReactElement {
       isMountedRef.current = false;
       controller.abort();
     };
-  }, [page, reloadToken, expireSession]);
+  }, [page, reloadToken, debouncedQuery, sort, expireSession]);
 
   const handlePageChange = (nextPage: number): void => {
     if (nextPage === page || nextPage < 1) {
@@ -107,19 +155,16 @@ export function NotesDashboardPage(): ReactElement {
     setDeleteError(null);
     setDeletingId(noteId);
 
-    const isLastItemOnLaterPage = notes.length === 1 && page > 1;
+    // After a delete just refetch: the list request already steps back a page when
+    // the current one no longer exists, so a page change made meanwhile (sort,
+    // search) can't be moved again or left loading.
 
     try {
       await deleteNote(noteId);
       if (!isMountedRef.current) {
         return;
       }
-      if (isLastItemOnLaterPage) {
-        setStatus('loading');
-        setPage((prev) => Math.max(1, prev - 1));
-      } else {
-        setReloadToken((prev) => prev + 1);
-      }
+      setReloadToken((prev) => prev + 1);
     } catch (error: unknown) {
       if (!isMountedRef.current) {
         return;
@@ -130,12 +175,7 @@ export function NotesDashboardPage(): ReactElement {
       }
       if (error instanceof ApiError && error.status === 404) {
         // Note is already gone on the server; treat it as removed and refetch.
-        if (isLastItemOnLaterPage) {
-          setStatus('loading');
-          setPage((prev) => Math.max(1, prev - 1));
-        } else {
-          setReloadToken((prev) => prev + 1);
-        }
+        setReloadToken((prev) => prev + 1);
         return;
       }
 
@@ -179,9 +219,64 @@ export function NotesDashboardPage(): ReactElement {
           </h1>
           {countLabel && <span className="dashboard-count">{countLabel}</span>}
         </div>
-        <Link to="/notes/new" className="btn btn-primary">
-          New note
-        </Link>
+
+        <div className="dashboard-controls">
+          <div className="search-field">
+            <label htmlFor="notes-search" className="sr-only">
+              Search notes
+            </label>
+            <input
+              ref={searchInputRef}
+              id="notes-search"
+              type="search"
+              className="input search-input"
+              placeholder="Search notes... (press /)"
+              value={searchInput}
+              maxLength={100}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+            {searchInput.length > 0 && (
+              <button
+                type="button"
+                className="search-clear-btn"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchInput('');
+                  if (debouncedQuery !== '') {
+                    setStatus('loading');
+                  }
+                  setDebouncedQuery('');
+                  setPage(1);
+                  searchInputRef.current?.focus();
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <label htmlFor="notes-sort" className="sr-only">
+            Sort notes
+          </label>
+          <select
+            id="notes-sort"
+            className="input sort-select"
+            value={sort}
+            onChange={(e) => {
+              setStatus('loading');
+              setSort(e.target.value as NotesSortOption);
+              setPage(1);
+            }}
+          >
+            <option value="updated">Sort: Recently updated</option>
+            <option value="created">Sort: Recently created</option>
+            <option value="title">Sort: Title (A–Z)</option>
+          </select>
+
+          <Link to="/notes/new" className="btn btn-primary">
+            New note
+          </Link>
+        </div>
       </header>
 
       <p className="sr-only" role="status" aria-live="polite">
@@ -225,13 +320,37 @@ export function NotesDashboardPage(): ReactElement {
           </button>
         </div>
       ) : notes.length === 0 ? (
-        <div className="card card--taped card--tilted empty-journal-card">
-          <h2 className="card-title">Nothing written yet</h2>
-          <p className="card-subtitle">Your first page is waiting.</p>
-          <Link to="/notes/new" className="btn btn-primary">
-            Add to notebook
-          </Link>
-        </div>
+        debouncedQuery.length > 0 ? (
+          <div className="card card--taped empty-journal-card">
+            <h2 className="card-title">No matching notes</h2>
+            <p className="card-subtitle">
+              No notes matched &ldquo;{debouncedQuery}&rdquo;. Try another keyword or clear your
+              search.
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setSearchInput('');
+                if (debouncedQuery !== '') {
+                  setStatus('loading');
+                }
+                setDebouncedQuery('');
+                setPage(1);
+              }}
+            >
+              Clear search
+            </button>
+          </div>
+        ) : (
+          <div className="card card--taped card--tilted empty-journal-card">
+            <h2 className="card-title">Nothing written yet</h2>
+            <p className="card-subtitle">Your first page is waiting.</p>
+            <Link to="/notes/new" className="btn btn-primary">
+              Add to notebook
+            </Link>
+          </div>
+        )
       ) : (
         <>
           <ul className="notes-grid" aria-label="Saved notes">

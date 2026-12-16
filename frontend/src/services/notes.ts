@@ -6,18 +6,32 @@ import type {
   NoteDto,
   NotePayload,
   NotesListPayload,
+  NotesSortOption,
   UpdateNoteInput,
 } from '../types/api';
+
+export interface ListNotesOptions {
+  q?: string;
+  sort?: NotesSortOption;
+}
 
 export async function listNotes(
   page: number,
   limit: number,
   signal?: AbortSignal,
+  options?: ListNotesOptions,
 ): Promise<NotesListPayload> {
   const params = new URLSearchParams({
     page: String(page),
     limit: String(limit),
   });
+  const trimmedQuery = options?.q?.trim();
+  if (trimmedQuery) {
+    params.set('q', trimmedQuery);
+  }
+  if (options?.sort) {
+    params.set('sort', options.sort);
+  }
   const res = await apiRequest<ApiSuccessResponse<NotesListPayload>>(
     `/api/notes?${params.toString()}`,
     {
