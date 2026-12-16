@@ -16,11 +16,16 @@ interface RuleChecklistProps {
   id: string;
   touched: boolean;
   rules: ValidationRuleResult[];
+  columns?: 1 | 2;
 }
 
-function RuleChecklist({ id, touched, rules }: RuleChecklistProps): ReactElement {
+function RuleChecklist({ id, touched, rules, columns = 1 }: RuleChecklistProps): ReactElement {
   return (
-    <ul id={id} className="validation-list" aria-live="polite">
+    <ul
+      id={id}
+      className={columns === 2 ? 'validation-list validation-list--two-col' : 'validation-list'}
+      aria-live="polite"
+    >
       {rules.map((rule) => {
         const stateClass = rule.passed
           ? 'validation-item--pass'
@@ -153,11 +158,18 @@ export function SignupPage(): ReactElement {
   return (
     <div className="auth-layout">
       <section className="auth-intro">
-        <h1 className="auth-intro-title">Paper Notes</h1>
-        <p className="auth-intro-tagline">your thoughts, written beautifully</p>
-        <p className="auth-intro-welcome">
-          Start your private paper journal. Keep your notes organized, calm, and always yours.
-        </p>
+        <div>
+          <h1 className="auth-intro-title">Paper Notes</h1>
+          <p className="auth-intro-tagline">your thoughts, written beautifully</p>
+          <p className="auth-intro-welcome">
+            Start your private paper journal. Keep your notes organized, calm, and always yours.
+          </p>
+        </div>
+        <ul className="auth-intro-highlights" aria-label="Highlights">
+          <li>Private per-user notebook</li>
+          <li>Rich text on ruled paper</li>
+          <li>Light Paper &amp; Dark Night themes</li>
+        </ul>
       </section>
 
       <section className="card card--taped" aria-label="Sign up form">
@@ -189,7 +201,7 @@ export function SignupPage(): ReactElement {
             </div>
           )}
 
-          <div className="form-field">
+          <div className="form-field" data-touched={touched.username ? 'true' : 'false'}>
             <label className="form-label" htmlFor="signup-username">
               Username
             </label>
@@ -199,6 +211,7 @@ export function SignupPage(): ReactElement {
               name="username"
               type="text"
               autoComplete="username"
+              placeholder="e.g. journal_writer"
               className={`input ${touched.username && !usernameValid ? 'input--error' : ''}`}
               aria-describedby="username-rules"
               aria-invalid={touched.username && !usernameValid}
@@ -210,7 +223,7 @@ export function SignupPage(): ReactElement {
             <RuleChecklist id="username-rules" touched={touched.username} rules={usernameRules} />
           </div>
 
-          <div className="form-field">
+          <div className="form-field" data-touched={touched.email ? 'true' : 'false'}>
             <label className="form-label" htmlFor="signup-email">
               Email
             </label>
@@ -220,6 +233,7 @@ export function SignupPage(): ReactElement {
               name="email"
               type="email"
               autoComplete="email"
+              placeholder="you@example.com"
               className={`input ${touched.email && !emailValid ? 'input--error' : ''}`}
               aria-describedby="email-rules"
               aria-invalid={touched.email && !emailValid}
@@ -231,7 +245,7 @@ export function SignupPage(): ReactElement {
             <RuleChecklist id="email-rules" touched={touched.email} rules={emailRules} />
           </div>
 
-          <div className="form-field">
+          <div className="form-field" data-touched={touched.password ? 'true' : 'false'}>
             <label className="form-label" htmlFor="signup-password">
               Password
             </label>
@@ -242,6 +256,7 @@ export function SignupPage(): ReactElement {
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
+                placeholder="At least 10 characters"
                 className={`input ${touched.password && !passwordValid ? 'input--error' : ''}`}
                 aria-describedby="password-strength password-rules"
                 aria-invalid={touched.password && !passwordValid}
@@ -261,29 +276,36 @@ export function SignupPage(): ReactElement {
               </button>
             </div>
 
-            <div id="password-strength" className="strength-meter" aria-live="polite">
-              <div className="strength-header">
-                <span>Password strength</span>
-                <span className={`strength-label strength-label--${strength.level}`}>
-                  {strength.label}
-                </span>
+            {password.length > 0 && (
+              <div id="password-strength" className="strength-meter" aria-live="polite">
+                <div className="strength-header">
+                  <span>Password strength</span>
+                  <span className={`strength-label strength-label--${strength.level}`}>
+                    {strength.label}
+                  </span>
+                </div>
+                <div className="strength-track" aria-hidden="true">
+                  {STRENGTH_SEGMENTS.map((segment) => (
+                    <span
+                      key={segment}
+                      className={`strength-segment ${
+                        strength.score >= segment ? `strength-segment--${strength.level}` : ''
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
-              <div className="strength-track" aria-hidden="true">
-                {STRENGTH_SEGMENTS.map((segment) => (
-                  <span
-                    key={segment}
-                    className={`strength-segment ${
-                      strength.score >= segment ? `strength-segment--${strength.level}` : ''
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
+            )}
 
-            <RuleChecklist id="password-rules" touched={touched.password} rules={passwordRules} />
+            <RuleChecklist
+              id="password-rules"
+              touched={touched.password}
+              rules={passwordRules}
+              columns={2}
+            />
           </div>
 
-          <div className="form-field">
+          <div className="form-field" data-touched={touched.confirmPassword ? 'true' : 'false'}>
             <label className="form-label" htmlFor="signup-confirm-password">
               Confirm password
             </label>
@@ -294,6 +316,7 @@ export function SignupPage(): ReactElement {
                 name="confirmPassword"
                 type={showConfirmPassword ? 'text' : 'password'}
                 autoComplete="new-password"
+                placeholder="Re-enter password"
                 className={`input ${touched.confirmPassword && !confirmValid ? 'input--error' : ''}`}
                 aria-describedby="confirm-rules"
                 aria-invalid={touched.confirmPassword && !confirmValid}
@@ -322,6 +345,10 @@ export function SignupPage(): ReactElement {
           <button type="submit" className="btn btn-primary" disabled={!formValid || isSubmitting}>
             {isSubmitting ? 'Creating account...' : 'Sign up'}
           </button>
+
+          {!formValid && (
+            <p className="auth-form-hint">Complete all required fields above to sign up.</p>
+          )}
         </form>
       </section>
     </div>
