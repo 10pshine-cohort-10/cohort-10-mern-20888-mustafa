@@ -5,6 +5,7 @@ import { Pagination } from '../components/Pagination';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { deleteNote, exportNotes, importNotes, listNotes } from '../services/notes';
+import { connectNotesSocket } from '../services/socket';
 import type { CreateNoteInput, NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
 
 const NOTES_PAGE_LIMIT = 12;
@@ -213,6 +214,25 @@ export function NotesDashboardPage(): ReactElement {
     };
   }, [page, reloadToken, debouncedQuery, sort, expireSession]);
 
+  useEffect(() => {
+    const socket = connectNotesSocket();
+    const handleNotesChanged = (): void => {
+      if (isMountedRef.current) {
+        setReloadToken((prev) => prev + 1);
+      }
+    };
+    // Events aren't replayed, so refetch whenever the socket (re)connects to catch
+    // changes made before joining the room or while disconnected.
+    socket.on('connect', handleNotesChanged);
+    socket.on('notes:changed', handleNotesChanged);
+
+    return () => {
+      socket.off('connect', handleNotesChanged);
+      socket.off('notes:changed', handleNotesChanged);
+      socket.disconnect();
+    };
+  }, []);
+
   const handlePageChange = (nextPage: number): void => {
     if (nextPage === page || nextPage < 1) {
       return;
@@ -363,8 +383,8 @@ export function NotesDashboardPage(): ReactElement {
     setDeletingId(noteId);
 
     // After a delete just refetch: the list request already steps back a page when
-    // the current one no longer exists, so a page change made meanwhile (sort,
-    // search) can't be moved again or left loading.
+    // the current one no longer exists, so a socket-triggered refetch racing this
+    // response can't move the page twice.
 
     try {
       await deleteNote(noteId);

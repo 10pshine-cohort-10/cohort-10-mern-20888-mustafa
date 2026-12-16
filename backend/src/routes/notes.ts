@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { logger } from '../config/logger';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { Note } from '../models/Note';
+import { emitNotesChanged } from '../realtime/socket';
 import {
   createNoteSchema,
   importNotesSchema,
@@ -51,6 +52,7 @@ notesRouter.post('/', async (req: Request, res: Response): Promise<void> => {
       title,
       content,
     });
+    emitNotesChanged(user.id, { action: 'created' });
 
     res.status(201).json({
       status: 'success',
@@ -156,6 +158,7 @@ notesRouter.post('/import', async (req: Request, res: Response): Promise<void> =
 
   try {
     const created = await Note.insertMany(docs, { ordered: true });
+    emitNotesChanged(user.id, { action: 'imported' });
 
     res.status(201).json({
       status: 'success',
@@ -168,6 +171,8 @@ notesRouter.post('/import', async (req: Request, res: Response): Promise<void> =
     await Note.deleteMany({ _id: { $in: docs.map((doc) => doc._id) }, userId: user.id }).catch(
       (rollbackError: unknown) => {
         logger.error({ err: rollbackError }, 'Failed to roll back a partial import batch');
+        // Some notes from this batch may remain, so let open tabs refetch the truth.
+        emitNotesChanged(user.id, { action: 'imported' });
       },
     );
     handleNoteDbError(error);
@@ -214,6 +219,7 @@ notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => 
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'updated' });
 
     res.status(200).json({
       status: 'success',
@@ -233,6 +239,7 @@ notesRouter.delete('/:id', async (req: Request, res: Response): Promise<void> =>
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    emitNotesChanged(user.id, { action: 'deleted' });
 
     res.status(200).json({
       status: 'success',

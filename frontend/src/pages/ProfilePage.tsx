@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { listNotes } from '../services/notes';
+import { connectNotesSocket } from '../services/socket';
 import { formatFullNoteDate } from '../utils/notePreview';
 
 export function ProfilePage(): ReactElement {
@@ -17,18 +18,23 @@ export function ProfilePage(): ReactElement {
 
   useEffect(() => {
     isMountedRef.current = true;
-    const controller = new AbortController();
+    let controller: AbortController | null = null;
 
-    async function loadSummary(): Promise<void> {
+    // Initial load, socket events and reconnects all use this; starting a new
+    // request cancels the previous one, so an older response can't overwrite a newer count.
+    const refreshCount = async (): Promise<void> => {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
       try {
-        const data = await listNotes(1, 1, controller.signal);
-        if (!isMountedRef.current || controller.signal.aborted) {
+        const data = await listNotes(1, 1, current.signal);
+        if (!isMountedRef.current || current.signal.aborted) {
           return;
         }
         setNoteCount(data.pagination.total);
         setCountError(false);
       } catch (error: unknown) {
-        if (!isMountedRef.current || controller.signal.aborted) {
+        if (!isMountedRef.current || current.signal.aborted) {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
@@ -37,13 +43,23 @@ export function ProfilePage(): ReactElement {
         }
         setCountError(true);
       }
-    }
+    };
 
-    void loadSummary();
+    void refreshCount();
+
+    const socket = connectNotesSocket();
+    const handleRefresh = (): void => {
+      void refreshCount();
+    };
+    socket.on('connect', handleRefresh);
+    socket.on('notes:changed', handleRefresh);
 
     return () => {
       isMountedRef.current = false;
-      controller.abort();
+      controller?.abort();
+      socket.off('connect', handleRefresh);
+      socket.off('notes:changed', handleRefresh);
+      socket.disconnect();
     };
   }, [expireSession]);
 

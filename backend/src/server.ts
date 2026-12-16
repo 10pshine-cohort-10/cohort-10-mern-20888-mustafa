@@ -1,10 +1,11 @@
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { app } from './app';
 import { connectDb, disconnectDb } from './config/db';
 import { env } from './config/env';
-import { User } from './models/User';
-import { Note } from './models/Note';
 import { logger } from './config/logger';
+import { Note } from './models/Note';
+import { User } from './models/User';
+import { closeSocketServer, dropSocketConnections, initSocketServer } from './realtime/socket';
 
 // how long running requests get to finish before their connections are cut
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -17,10 +18,14 @@ function shutdown(server: Server, signal: NodeJS.Signals): void {
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down');
 
+  // open WebSockets would keep server.close() waiting forever, so end them first
+  dropSocketConnections();
+
   // fallback: if requests do not finish in time, cut their connections so the process can end
   const forceTimer = setTimeout(() => {
     logger.error('Shutdown timed out, closing the remaining connections');
     process.exitCode = 1;
+    dropSocketConnections();
     server.closeAllConnections();
   }, SHUTDOWN_TIMEOUT_MS);
   forceTimer.unref();
@@ -32,16 +37,19 @@ function shutdown(server: Server, signal: NodeJS.Signals): void {
   // stop accepting new connections; the callback runs when the last request has finished
   server.close((closeError) => {
     clearInterval(sweep);
-    clearTimeout(forceTimer);
     if (closeError) {
       logger.error({ err: closeError }, 'Failed to close the server');
       process.exitCode = 1;
     }
-    disconnectDb()
+    void closeSocketServer()
+      .then(() => disconnectDb())
       .then(() => {
+        // keep the fallback armed until socket and database cleanup are done
+        clearTimeout(forceTimer);
         logger.info('Shutdown complete');
       })
       .catch((err: unknown) => {
+        clearTimeout(forceTimer);
         logger.error({ err }, 'Failed to close the database connection');
         process.exitCode = 1;
       });
@@ -70,16 +78,23 @@ async function start(): Promise<void> {
     return;
   }
 
-  const server = app.listen(env.PORT, (error) => {
-    if (error) {
-      logger.error({ err: error }, 'Failed to start listening');
-      // set the exit code and close the database, so nothing keeps the process alive
-      process.exitCode = 1;
-      void disconnectDb().catch((err: unknown) => {
+  const server = createServer(app);
+  initSocketServer(server);
+
+  // http.Server reports bind failures (e.g. port in use) as an 'error' event,
+  // not through the listen callback, so handle them here.
+  server.once('error', (error: Error) => {
+    logger.error({ err: error }, 'Failed to start listening');
+    // set the exit code and close the socket server and database, so nothing keeps the process alive
+    process.exitCode = 1;
+    void closeSocketServer()
+      .then(() => disconnectDb())
+      .catch((err: unknown) => {
         logger.error({ err }, 'Failed to close the database connection');
       });
-      return;
-    }
+  });
+
+  server.listen(env.PORT, () => {
     logger.info({ port: env.PORT }, 'API listening');
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown(server, signal));
