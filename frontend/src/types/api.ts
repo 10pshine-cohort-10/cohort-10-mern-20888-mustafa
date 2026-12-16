@@ -59,3 +59,20 @@ export interface UpdateNoteInput {
   title?: string;
   content?: string;
 }
+
+export interface ExportedNoteItem {
+  title: string;
+  content: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface NotesExportPayload {
+  exportedAt: string;
+  notes: ExportedNoteItem[];
+}
+
+export interface NotesImportPayload {
+  importedCount: number;
+  notes: NoteDto[];
+}
