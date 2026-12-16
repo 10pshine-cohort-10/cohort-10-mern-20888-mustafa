@@ -65,7 +65,16 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     };
   }, []);
 
+  const pendingLogoutRef = useRef<Promise<void> | null>(null);
+
+  // A logout still in flight could clear the cookie a newer login just set,
+  // so logins wait for it to finish first (its failure doesn't matter here).
+  const waitForPendingLogout = async (): Promise<void> => {
+    await pendingLogoutRef.current?.catch(() => undefined);
+  };
+
   const login = useCallback(async (input: LoginInput): Promise<AuthUser> => {
+    await waitForPendingLogout();
     const res = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -86,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     // /api/auth/signup creates the account without setting the session cookie,
     // so log in right after to establish the HttpOnly cookie session.
     try {
+      await waitForPendingLogout();
       const loginRes = await apiRequest<ApiSuccessResponse<AuthUserPayload>>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: input.email, password: input.password }),
@@ -102,15 +112,28 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     }
   }, []);
 
-  const logout = useCallback(async (): Promise<void> => {
-    const versionAtStart = sessionVersionRef.current;
-    await apiRequest<ApiMessageResponse>('/api/auth/logout', {
-      method: 'POST',
-    });
-    if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
-      setUser(null);
-      setStatus('unauthenticated');
+  const logout = useCallback((): Promise<void> => {
+    // Header and profile buttons share one request, so a late duplicate can't
+    // clear the cookie of a login that happened in between.
+    if (pendingLogoutRef.current) {
+      return pendingLogoutRef.current;
     }
+    const versionAtStart = sessionVersionRef.current;
+    const request = (async (): Promise<void> => {
+      try {
+        await apiRequest<ApiMessageResponse>('/api/auth/logout', {
+          method: 'POST',
+        });
+        if (isMountedRef.current && sessionVersionRef.current === versionAtStart) {
+          setUser(null);
+          setStatus('unauthenticated');
+        }
+      } finally {
+        pendingLogoutRef.current = null;
+      }
+    })();
+    pendingLogoutRef.current = request;
+    return request;
   }, []);
 
   const expireSession = useCallback((): void => {
