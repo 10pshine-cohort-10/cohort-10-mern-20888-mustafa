@@ -63,6 +63,48 @@ describe('Auth flows, ProtectedRoute, and ProfilePage', () => {
     expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
 
+  it('logs in and returns the user to the page they first asked for', async () => {
+    mockApiRequest
+      .mockRejectedValueOnce(new ApiError(401, 'Please log in to continue'))
+      .mockResolvedValueOnce({
+        status: 'success',
+        data: {
+          user: {
+            id: '507f1f77bcf86cd799439011',
+            username: 'reader',
+            email: 'reader@example.com',
+            createdAt: '2026-12-01T00:00:00.000Z',
+          },
+        },
+      });
+
+    render(
+      <MemoryRouter initialEntries={['/notes?page=2']}>
+        <AuthProvider>
+          <Routes>
+            <Route element={<ProtectedRoute />}>
+              <Route path="/notes" element={<div>Notes View</div>} />
+            </Route>
+            <Route element={<PublicOnlyRoute />}>
+              <Route path="/login" element={<LoginPage />} />
+            </Route>
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email'), 'reader@example.com');
+    await user.type(screen.getByLabelText('Password'), 'Str0ng!Passw0rd');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(await screen.findByText('Notes View')).toBeInTheDocument();
+    expect(mockApiRequest).toHaveBeenLastCalledWith(
+      '/api/auth/login',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
   it('handles Bug 1 (signup succeeds, follow-up login fails) by redirecting to /login with notice', async () => {
     const user = userEvent.setup();
     mockApiRequest.mockImplementation(async (path: string) => {

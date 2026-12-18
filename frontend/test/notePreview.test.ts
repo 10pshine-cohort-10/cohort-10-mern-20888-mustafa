@@ -11,6 +11,19 @@ describe('notePreview utilities', () => {
     expect(extractPlainTextPreview('')).toBe('');
   });
 
+  it('strips tags without DOMParser, including an unclosed tag at the end', () => {
+    const original = globalThis.DOMParser;
+    // @ts-expect-error simulate an environment without DOMParser
+    delete globalThis.DOMParser;
+    try {
+      expect(extractPlainTextPreview('<p>Hello</p><b>world</b> 2 > 1 <i')).toBe(
+        'Hello world 2 > 1',
+      );
+    } finally {
+      globalThis.DOMParser = original;
+    }
+  });
+
   it('truncates long plain text cleanly', () => {
     const longText = `<p>${'a'.repeat(200)}</p>`;
     const preview = extractPlainTextPreview(longText, 20);
