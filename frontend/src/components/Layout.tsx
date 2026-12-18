@@ -31,7 +31,7 @@ export function Layout({
     setLogoutError(null);
     try {
       await logout();
-      navigate('/login', { replace: true });
+      void navigate('/login', { replace: true });
     } catch (error: unknown) {
       setLogoutError(
         error instanceof ApiError

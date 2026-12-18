@@ -17,6 +17,12 @@ describe('validation and redirect utilities', () => {
 
     expect(areAllRulesPassed(validateEmail('not-an-email'))).toBe(false);
     expect(areAllRulesPassed(validateEmail('User@Example.com'))).toBe(true);
+    expect(areAllRulesPassed(validateEmail('a b@example.com'))).toBe(false);
+    expect(areAllRulesPassed(validateEmail('a@@example.com'))).toBe(false);
+    expect(areAllRulesPassed(validateEmail('@example.com'))).toBe(false);
+    expect(areAllRulesPassed(validateEmail('user@example'))).toBe(false);
+    expect(areAllRulesPassed(validateEmail('user@.com'))).toBe(false);
+    expect(areAllRulesPassed(validateEmail('user@mail.example.co'))).toBe(true);
     expect(validateLoginFields(' ', 'secret')).toBe(false);
     expect(validateLoginFields('user@example.com', 'secret')).toBe(true);
   });

@@ -18,6 +18,7 @@ module.exports = {
     '!src/vite-env.d.ts',
     '!src/types/**',
   ],
-  coverageReporters: ['lcov', 'text'],
+  // paths relative to the repo root, where SonarQube runs
+  coverageReporters: [['lcov', { projectRoot: '..' }], 'text'],
   coverageDirectory: 'coverage',
 };
