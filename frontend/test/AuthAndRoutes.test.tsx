@@ -94,15 +94,20 @@ describe('Auth flows, ProtectedRoute, and ProfilePage', () => {
     );
 
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('Email'), 'reader@example.com');
-    await user.type(screen.getByLabelText('Password'), 'Str0ng!Passw0rd');
-    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    try {
+      await user.type(await screen.findByLabelText('Email'), 'reader@example.com');
+      await user.type(screen.getByLabelText('Password'), 'Str0ng!Passw0rd');
+      await user.click(screen.getByRole('button', { name: 'Log in' }));
 
-    expect(await screen.findByText('Notes View')).toBeInTheDocument();
-    expect(mockApiRequest).toHaveBeenLastCalledWith(
-      '/api/auth/login',
-      expect.objectContaining({ method: 'POST' }),
-    );
+      expect(await screen.findByText('Notes View')).toBeInTheDocument();
+      expect(mockApiRequest).toHaveBeenLastCalledWith(
+        '/api/auth/login',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    } catch (error: unknown) {
+      // rethrow with context so the test still fails with the original cause
+      throw new Error('Login redirect test failed', { cause: error });
+    }
   });
 
   it('handles Bug 1 (signup succeeds, follow-up login fails) by redirecting to /login with notice', async () => {

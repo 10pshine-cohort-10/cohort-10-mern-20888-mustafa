@@ -41,7 +41,10 @@ Both test runners write `lcov.info` with paths relative to the repo root (`backe
 ## How to reproduce
 
 ```bash
-docker start cohort-mongo                                   # test DB on 27018
+# first time only: create the test database container (port 27018)
+docker run -d --name cohort-mongo -p 127.0.0.1:27018:27017 mongo:7
+# later runs:
+docker start cohort-mongo
 (cd backend && npm run test:coverage)
 (cd frontend && npm run test:coverage)
 docker run -d --name cohort-sonarqube -p 127.0.0.1:9000:9000 sonarqube:community
