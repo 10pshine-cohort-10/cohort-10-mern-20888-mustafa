@@ -5,6 +5,7 @@ import { Pagination } from '../components/Pagination';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
 import { deleteNote, exportNotes, importNotes, listNotes } from '../services/notes';
+import { notesToText } from '../utils/noteText';
 import { connectNotesSocket } from '../services/socket';
 import type { CreateNoteInput, NoteDto, NotesSortOption, PaginationMeta } from '../types/api';
 
@@ -251,7 +252,8 @@ export function NotesDashboardPage(): ReactElement {
     setReloadToken((prev) => prev + 1);
   };
 
-  const handleExportNotes = async (): Promise<void> => {
+  // format 'json' is the backup that Import reads back; 'txt' is a readable copy.
+  const handleExportNotes = async (format: 'json' | 'txt'): Promise<void> => {
     setDeleteError(null);
     setTransferNotice(null);
     setIsExporting(true);
@@ -260,17 +262,22 @@ export function NotesDashboardPage(): ReactElement {
       if (!isMountedRef.current) {
         return;
       }
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const blob =
+        format === 'json'
+          ? new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+          : new Blob([notesToText(payload.notes, payload.exportedAt)], {
+              type: 'text/plain;charset=utf-8',
+            });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `paper-notes-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `paper-notes-${new Date().toISOString().slice(0, 10)}.${format}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
       setTransferNotice(
-        `Exported ${payload.notes.length} ${payload.notes.length === 1 ? 'note' : 'notes'}.`,
+        `Exported ${payload.notes.length} ${payload.notes.length === 1 ? 'note' : 'notes'} as ${format === 'json' ? 'a JSON backup' : 'a text file'}.`,
       );
     } catch (error: unknown) {
       if (!isMountedRef.current) {
@@ -504,11 +511,24 @@ export function NotesDashboardPage(): ReactElement {
             type="button"
             className="btn btn-secondary btn-sm"
             disabled={isExporting || status !== 'success'}
+            title="Backup that Import can read back"
             onClick={() => {
-              void handleExportNotes();
+              void handleExportNotes('json');
             }}
           >
-            {isExporting ? 'Exporting...' : 'Export'}
+            {isExporting ? 'Exporting...' : 'Export JSON'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isExporting || status !== 'success'}
+            title="Readable plain-text copy of all notes"
+            onClick={() => {
+              void handleExportNotes('txt');
+            }}
+          >
+            Export text
           </button>
 
           <button
