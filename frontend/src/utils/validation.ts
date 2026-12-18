@@ -13,7 +13,20 @@ export interface PasswordStrengthResult {
 }
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Same rule as the old /^[^\s@]+@[^\s@]+\.[^\s@]+$/ pattern, checked step by step
+// so it runs in linear time (no regex backtracking).
+function isEmailShaped(value: string): boolean {
+  if (/\s/.test(value)) {
+    return false;
+  }
+  const at = value.indexOf('@');
+  if (at <= 0 || at !== value.lastIndexOf('@')) {
+    return false;
+  }
+  // the domain needs a dot that is neither its first nor its last character
+  return value.slice(at + 2, -1).includes('.');
+}
 
 export function validateUsername(username: string): ValidationRuleResult[] {
   const trimmed = username.trim();
@@ -37,7 +50,7 @@ export function validateEmail(email: string): ValidationRuleResult[] {
     {
       id: 'email-format',
       label: 'Enter a valid email address',
-      passed: trimmed.length > 0 && EMAIL_PATTERN.test(trimmed),
+      passed: trimmed.length > 0 && isEmailShaped(trimmed),
     },
   ];
 }

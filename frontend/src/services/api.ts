@@ -5,7 +5,11 @@ const DEFAULT_API_URL = 'http://localhost:5001';
 function resolveApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_URL?.trim();
   const base = configured && configured.length > 0 ? configured : DEFAULT_API_URL;
-  return base.replace(/\/+$/, '');
+  let end = base.length;
+  while (end > 0 && base[end - 1] === '/') {
+    end -= 1;
+  }
+  return base.slice(0, end);
 }
 
 export const API_BASE_URL: string = resolveApiBaseUrl();

@@ -360,7 +360,9 @@ export function RichTextEditor({
         id={id}
         className="editor-surface"
         contentEditable={!disabled}
+        tabIndex={0}
         role="textbox"
+        aria-readonly={disabled || undefined}
         aria-multiline="true"
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
