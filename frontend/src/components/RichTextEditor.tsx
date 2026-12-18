@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 
 export interface RichTextEditorProps {
   id: string;
@@ -131,6 +138,81 @@ function normalizeEditorHtml(rawHtml: string, textContent: string): string {
   return changed ? doc.body.innerHTML : rawHtml;
 }
 
+const NESTABLE_BLOCKS = new Set(['P', 'UL', 'OL', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'PRE']);
+
+/**
+ * Chrome's list command run on an empty paragraph nests the list inside it
+ * (<p><ul>...</ul></p>), and everything typed after it stays trapped there.
+ * Saved and reopened, the browser repairs that by leaving empty paragraphs
+ * behind. This lifts such blocks back to the top level of their paragraph's
+ * parent, keeping the caret where it was.
+ */
+function liftBlocksOutOfParagraphs(root: HTMLElement): void {
+  const nested = Array.from(root.querySelectorAll('p')).filter((p) =>
+    Array.from(p.children).some((child) => NESTABLE_BLOCKS.has(child.tagName)),
+  );
+  if (nested.length === 0) {
+    return;
+  }
+  const selection = document.getSelection();
+  const saved =
+    selection && selection.rangeCount > 0 && selection.anchorNode && selection.focusNode
+      ? ([
+          selection.anchorNode,
+          selection.anchorOffset,
+          selection.focusNode,
+          selection.focusOffset,
+        ] as const)
+      : null;
+
+  for (const paragraph of nested) {
+    const pieces = document.createDocumentFragment();
+    let run: HTMLParagraphElement | null = null;
+    for (const child of Array.from(paragraph.childNodes)) {
+      if (child instanceof HTMLElement && NESTABLE_BLOCKS.has(child.tagName)) {
+        run = null;
+        pieces.append(child);
+      } else {
+        // loose text next to a block becomes its own paragraph
+        if (!run) {
+          run = document.createElement('p');
+          pieces.append(run);
+        }
+        run.append(child);
+      }
+    }
+    for (const piece of Array.from(pieces.childNodes)) {
+      if (
+        piece instanceof HTMLParagraphElement &&
+        piece.childNodes.length > 0 &&
+        !piece.textContent?.trim() &&
+        !piece.querySelector('br')
+      ) {
+        piece.remove(); // whitespace-only leftovers
+      }
+    }
+    paragraph.replaceWith(pieces);
+  }
+
+  if (saved && saved[0].isConnected && saved[2].isConnected) {
+    selection?.setBaseAndExtent(saved[0], saved[1], saved[2], saved[3]);
+  }
+}
+
+type BlockTag = 'h2' | 'h3' | 'blockquote';
+const TOGGLE_BLOCKS: readonly BlockTag[] = ['h2', 'h3', 'blockquote'];
+
+/** The heading or quote block the caret is in, if any (lists and paragraphs return null). */
+function currentToggleBlock(editor: HTMLElement): HTMLElement | null {
+  const anchor = document.getSelection()?.anchorNode ?? null;
+  if (!anchor || !editor.contains(anchor)) {
+    return null;
+  }
+  const start = anchor instanceof Element ? anchor : anchor.parentElement;
+  const block = start?.closest<HTMLElement>(TOGGLE_BLOCKS.join(','));
+  return block && editor.contains(block) && block !== editor ? block : null;
+}
+
 export function RichTextEditor({
   id,
   labelledBy,
@@ -148,6 +230,7 @@ export function RichTextEditor({
     unorderedList: false,
     orderedList: false,
   });
+  const [activeBlock, setActiveBlock] = useState<BlockTag | null>(null);
 
   useEffect(() => {
     const el = editorRef.current;
@@ -181,6 +264,7 @@ export function RichTextEditor({
         unorderedList: document.queryCommandState('insertUnorderedList'),
         orderedList: document.queryCommandState('insertOrderedList'),
       });
+      setActiveBlock((currentToggleBlock(el)?.tagName.toLowerCase() as BlockTag) ?? null);
     } catch {
       // Some browsers throw if selection is unavailable.
     }
@@ -198,6 +282,7 @@ export function RichTextEditor({
     if (!el) {
       return;
     }
+    liftBlocksOutOfParagraphs(el);
     onChange(normalizeEditorHtml(el.innerHTML, el.textContent ?? ''));
   };
 
@@ -210,6 +295,29 @@ export function RichTextEditor({
     emitChange();
     syncActiveMarks();
   };
+
+  // H2, H3 and Quote act as toggles: applying the block you are already in
+  // turns it back into a normal paragraph.
+  const toggleBlock = (tag: BlockTag): void => {
+    const el = editorRef.current;
+    const inSameBlock = el ? currentToggleBlock(el)?.tagName.toLowerCase() === tag : false;
+    runCommand('formatBlock', inSameBlock ? '<p>' : `<${tag}>`);
+  };
+
+  // Enter on an empty quote line leaves the quote, so it can't trap the caret.
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Enter' || event.shiftKey || !editorRef.current) {
+      return;
+    }
+    const block = currentToggleBlock(editorRef.current);
+    if (block?.tagName === 'BLOCKQUOTE' && (block.textContent ?? '').trim() === '') {
+      event.preventDefault();
+      runCommand('formatBlock', '<p>');
+    }
+  };
+
+  const blockButtonClass = (tag: BlockTag): string =>
+    activeBlock === tag ? 'editor-tool-btn editor-tool-btn--active' : 'editor-tool-btn';
 
   return (
     <div className="editor-wrapper">
@@ -273,21 +381,23 @@ export function RichTextEditor({
 
         <button
           type="button"
-          className="editor-tool-btn"
+          className={blockButtonClass('h2')}
           aria-label="Heading 2"
+          aria-pressed={activeBlock === 'h2'}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => runCommand('formatBlock', '<h2>')}
+          onClick={() => toggleBlock('h2')}
         >
           H2
         </button>
         <button
           type="button"
-          className="editor-tool-btn"
+          className={blockButtonClass('h3')}
           aria-label="Heading 3"
+          aria-pressed={activeBlock === 'h3'}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => runCommand('formatBlock', '<h3>')}
+          onClick={() => toggleBlock('h3')}
         >
           H3
         </button>
@@ -334,11 +444,12 @@ export function RichTextEditor({
         </button>
         <button
           type="button"
-          className="editor-tool-btn"
+          className={blockButtonClass('blockquote')}
           aria-label="Blockquote"
+          aria-pressed={activeBlock === 'blockquote'}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => runCommand('formatBlock', '<blockquote>')}
+          onClick={() => toggleBlock('blockquote')}
         >
           Quote
         </button>
@@ -366,6 +477,7 @@ export function RichTextEditor({
         aria-describedby={describedBy}
         data-placeholder="Write your thoughts here..."
         onInput={emitChange}
+        onKeyDown={handleKeyDown}
         onKeyUp={syncActiveMarks}
         onMouseUp={syncActiveMarks}
       />
