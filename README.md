@@ -8,14 +8,14 @@ A full-stack notes app where each user signs up, logs in and keeps their own pri
 
 - Sign up, log in and log out, with the session in an HttpOnly cookie
 - Notes are private: every query is scoped to the logged-in user
-- Create, edit and delete notes with a rich-text editor (bold, italic, underline, strikethrough, headings, bulleted and numbered lists)
+- Create, edit and delete notes with a rich-text editor (bold, italic, underline, strikethrough, H2/H3 headings, bulleted and numbered lists, quotes)
 - Notes dashboard with previews, pagination and two-step delete
 - Clear loading, empty and error states, and a global error handler on the API
 
 ### Extras
 
 - Search and sort notes (last updated, created, title)
-- Export all notes to JSON and import them back
+- Export all notes as a JSON backup and import it back, or download a readable plain-text copy
 - Real-time sync: changes in one tab show up in your other tabs (Socket.IO)
 - Profile page with a live note count
 - Unsaved edits are kept as a draft and restored if you leave the editor
