@@ -12,7 +12,7 @@ Final analysis of the Notes App (backend and frontend) with SonarQube Community 
 | Code smells (maintainability) | 4 (A)        | **0 (A)**                                 |
 | Security hotspots             | 0            | **0**                                     |
 | Duplicated lines              | 0.0%         | **0.0%**                                  |
-| Coverage, overall             | 62.0%        | **63.2%** (backend 78.8%, frontend 51.5%) |
+| Coverage, overall             | 62.0%        | **63.1%** (backend 78.8%, frontend 51.4%) |
 | Coverage of changed lines     | -            | **92.0%** (gate needs 80%)                |
 
 Screenshots: [overview](1-overview.png), [coverage by folder](2-coverage.png).
