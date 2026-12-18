@@ -18,7 +18,7 @@ A full-stack notes app where each user signs up, logs in and keeps their own pri
 - Export all notes as a JSON backup and import it back, or download a readable plain-text copy
 - Real-time sync: changes in one tab show up in your other tabs (Socket.IO)
 - Profile page with a live note count
-- Unsaved edits are kept as a draft and restored if you leave the editor
+- Unsaved edits are kept as a draft and restored if you close or reload the tab. Confirming "leave without saving" on an in-app link discards the draft
 - Light and dark theme
 
 ## Tech stack
@@ -63,7 +63,7 @@ docs/
 
 ### Prerequisites
 
-- Node.js 22 and npm
+- Node.js 22.18 or later (or 24.11 or later) and npm
 - Docker (to run MongoDB), or any MongoDB 7 instance
 
 ### 1. Start MongoDB
@@ -88,9 +88,11 @@ npm run dev
 
 Check it is up: `curl http://localhost:5001/api/health` returns `{"status":"ok"}`.
 
-Optional demo data: `npm run seed` creates the user `demo@notes.local` with password `DemoPass123!` (or `SEED_PASSWORD` from `.env`) and a few sample notes.
+Optional demo data: `npm run seed` creates the user `demo@notes.local` with password `DemoPass123!` (or `SEED_USER_PASSWORD` from `.env`) and a few sample notes. The password only applies when the demo account is first created.
 
 ### 3. Frontend (app on port 5174)
+
+Leave the backend running and open a new terminal at the repository root:
 
 ```bash
 cd frontend
@@ -143,8 +145,8 @@ Open <http://localhost:5174>, create an account and start writing.
 Backend tests run against a separate database, `mongodb://127.0.0.1:27018/cohort_notes_test` by default (override with `TEST_MONGODB_URI`). The test setup refuses to clear any database whose name does not end in `_test`, so your real data is safe.
 
 ```bash
-cd backend && npm test        # 31 tests
-cd frontend && npm test       # 17 tests
+(cd backend && npm test)     # 31 tests
+(cd frontend && npm test)    # 22 tests
 ```
 
 ## Code quality
@@ -180,7 +182,8 @@ All endpoints are under `/api`. Full request and response details are in [docs/A
 
 ## Known limitations
 
-- Imports are sent in batches. Each batch is all-or-nothing, but if a later batch fails, earlier batches stay saved.
+- Imports are sent in batches. A failed batch is rolled back on a best-effort basis: if that cleanup also fails, some of its notes can stay saved. Earlier batches always stay saved, so check your notes before retrying a failed import.
+- The dashboard imports files up to 10 MB and 5,000 notes. Export has no limit, so a bigger backup has to be split into smaller JSON files before importing it.
 - MongoDB runs as a single instance, so there are no multi-document transactions.
 - Frontend test coverage is about 51%; the header, theme toggle and pagination components need more tests.
 - No password reset or email verification (not required for this project).

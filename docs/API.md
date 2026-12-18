@@ -59,11 +59,11 @@ Common errors:
 
 Creates an account. It does not log in; call `/api/auth/login` next.
 
-| Field      | Rules                                                                                                                                                       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `username` | 3 to 30 characters: letters, numbers, `_`                                                                                                                   |
-| `email`    | Valid email (stored lowercase)                                                                                                                              |
-| `password` | 10 to 128 characters with a lowercase letter, an uppercase letter, a number and a symbol; must not contain the username or the part of the email before `@` |
+| Field      | Rules                                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `username` | 3 to 30 characters: letters, numbers, `_`                                                                                                                                                    |
+| `email`    | Valid email (stored lowercase)                                                                                                                                                               |
+| `password` | 10 to 128 characters with a lowercase letter, an uppercase letter, a number and a symbol; must not contain the username, or the part of the email before `@` when that part is 3+ characters |
 
 - `201` `{ "data": { "user": User } }`
 - `409` an account with that email or username already exists
@@ -139,7 +139,9 @@ Body: `title` and/or `content` (same rules as create; at least one is required).
 
 All of the user's notes, most recently updated first.
 
-`200` `{ "data": { "exportedAt": "2026-12-18T09:00:00.000Z", "notes": [Note] } }`
+`200` `{ "data": { "exportedAt": "2026-12-18T09:00:00.000Z", "notes": [ExportedNote] } }`
+
+`ExportedNote` is `{ "title", "content", "createdAt", "updatedAt" }`. It has no `id`, so the file can be imported into any account.
 
 ### `POST /api/notes/import`
 
@@ -148,14 +150,14 @@ All of the user's notes, most recently updated first.
 | `notes`          | 1 to 100 objects, each `{ "title", "content" }` with the create rules                  |
 | `expectedUserId` | Optional. Id of the user who started the import; a different logged-in user gets `409` |
 
-Each request is all-or-nothing: if one note fails to save, the notes already saved from that request are removed. The dashboard splits large files into batches of up to 100 notes.
+If one note fails to save, the server tries to remove the notes already saved from that request. This rollback is best effort: if the cleanup also fails, some notes can stay saved, so list the notes again before retrying a failed request. The dashboard splits large files into batches of up to 100 notes.
 
 - `201` `{ "data": { "importedCount": 3, "notes": [Note] } }`
 - `409` a different account is now signed in
 
 ## Real-time updates (Socket.IO)
 
-The Socket.IO server runs on the same port as the API. It accepts connections only from `CLIENT_ORIGIN`, and only with a valid `cohort_token` cookie. Each connection joins a room for its user, and it is disconnected when the token expires or that browser logs out.
+The Socket.IO server runs on the same port as the API. It requires a valid `cohort_token` cookie. `CLIENT_ORIGIN` sets the CORS policy for the HTTP polling transport, but WebSocket connections are not subject to CORS, so the cookie check is what protects the socket. Each connection joins a room for its user, and it is disconnected when the token expires or that browser logs out.
 
 | Event           | Payload                                                           | Sent when                             |
 | --------------- | ----------------------------------------------------------------- | ------------------------------------- |
