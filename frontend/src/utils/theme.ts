@@ -12,27 +12,14 @@ export function readStoredTheme(): ThemeMode | null {
   }
 }
 
-export function getPreferredTheme(): ThemeMode {
-  try {
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    ) {
-      return 'dark';
-    }
-  } catch {
-    return 'light';
-  }
-  return 'light';
-}
-
 // Keep in sync with the inline theme script in index.html.
+// The app starts light unless the user picked a theme with the toggle;
+// the operating system's dark-mode setting is deliberately ignored.
 export function resolveInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') {
     return 'light';
   }
-  return readStoredTheme() ?? getPreferredTheme();
+  return readStoredTheme() ?? 'light';
 }
 
 export function applyTheme(theme: ThemeMode): void {
