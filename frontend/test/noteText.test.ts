@@ -13,6 +13,18 @@ describe('noteHtmlToText', () => {
     ).toBe('- one\n- two\n1. first\n2. second');
   });
 
+  it('puts nested list items on their own indented lines', () => {
+    expect(
+      noteHtmlToText('<ul><li>parent<ul><li>child</li><li>other</li></ul></li><li>next</li></ul>'),
+    ).toBe('- parent\n  - child\n  - other\n- next');
+  });
+
+  it('keeps line breaks and indentation inside code blocks', () => {
+    expect(noteHtmlToText('<pre>one\n  two</pre><p>after   text</p>')).toBe(
+      'one\n  two\nafter text',
+    );
+  });
+
   it('prefixes only the quoted lines with "> "', () => {
     expect(
       noteHtmlToText('<p>Before</p><blockquote>a <b>bold</b> quote</blockquote><p>After</p>'),

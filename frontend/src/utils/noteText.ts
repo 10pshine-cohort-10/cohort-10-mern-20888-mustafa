@@ -34,6 +34,25 @@ export function noteHtmlToText(html: string): string {
     }
   };
 
+  const isList = (node: Node): node is HTMLElement =>
+    node instanceof HTMLElement && (node.tagName === 'UL' || node.tagName === 'OL');
+
+  // each item gets its own line; nested lists are indented two spaces per level
+  const pushList = (list: HTMLElement, depth: number): void => {
+    Array.from(list.children).forEach((item, index) => {
+      const marker = list.tagName === 'OL' ? `${index + 1}. ` : '- ';
+      const nested = Array.from(item.childNodes).filter(isList);
+      const own = Array.from(item.childNodes)
+        .filter((child) => !isList(child))
+        .map(inlineText)
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+      lines.push('  '.repeat(depth) + marker + own);
+      nested.forEach((child) => pushList(child, depth + 1));
+    });
+  };
+
   const walk = (node: Node): void => {
     // inline content (text, bold, links...) between blocks is collected into one line
     let inline = '';
@@ -58,10 +77,10 @@ export function noteHtmlToText(html: string): string {
           lines[i] = `> ${lines[i]}`;
         }
       } else if (el.tagName === 'UL' || el.tagName === 'OL') {
-        Array.from(el.children).forEach((item, index) => {
-          const marker = el.tagName === 'OL' ? `${index + 1}. ` : '- ';
-          lines.push(marker + inlineText(item).replace(/\n/g, ' ').trim());
-        });
+        pushList(el, 0);
+      } else if (el.tagName === 'PRE') {
+        // code keeps its own line breaks and indentation
+        lines.push(...(el.textContent ?? '').replace(/\n$/, '').split('\n'));
       } else {
         pushText(inlineText(el));
       }
@@ -74,7 +93,7 @@ export function noteHtmlToText(html: string): string {
     .map((line) => line.trimEnd())
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    .replace(/^\n+|\n+$/g, '');
 }
 
 /** A readable .txt version of an export: each note's title, dates and text. */
