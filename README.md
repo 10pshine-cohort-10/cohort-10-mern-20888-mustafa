@@ -146,7 +146,8 @@ Open <http://localhost:5174>, create an account and start writing.
 Backend tests run against a separate database, `mongodb://127.0.0.1:27018/cohort_notes_test` by default (override with `TEST_MONGODB_URI`). The test setup refuses to clear any database whose name does not end in `_test`, so your real data is safe.
 
 ```bash
-(cd backend && npm test)     # 34 tests
+(cd backend && npm test)     # 35 tests
+(cd frontend && npm test)    # 53 tests
 (cd frontend && npm test)    # 48 tests
 ```
 

@@ -32,6 +32,16 @@ describe('noteHtmlToText', () => {
     );
   });
 
+  it('keeps paragraphs and line breaks of a list item apart', () => {
+    expect(noteHtmlToText('<ol><li><p>one</p><p>two</p></li><li>a<br>b</li></ol>')).toBe(
+      '1. one\n  two\n2. a\n  b',
+    );
+  });
+
+  it('keeps blank lines inside code blocks', () => {
+    expect(noteHtmlToText('<pre>one\n\n\n  two</pre>')).toBe('one\n\n\n  two');
+  });
+
   it('prefixes only the quoted lines with "> "', () => {
     expect(
       noteHtmlToText('<p>Before</p><blockquote>a <b>bold</b> quote</blockquote><p>After</p>'),

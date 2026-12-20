@@ -158,6 +158,28 @@ describe('lines inside other lines', () => {
     expect(editor.innerHTML).toBe('<p>a</p><ul><li><b>b</b></li><li>c</li></ul>');
   });
 
+  it('keeps a nested numbered list numbered when its parent item is changed', () => {
+    setup('<ul><li>a<ol><li>b</li></ol></li><li>c</li></ul>');
+    select('a');
+    toggleBlocks(editor, 'h2');
+    expect(editor.innerHTML).toBe('<h2>a</h2><ol><li>b</li></ol><ul><li>c</li></ul>');
+  });
+
+  it('keeps two paragraphs of one item on separate lines', () => {
+    setup('<ul><li><p>a</p><p>b</p></li></ul>');
+    select('a');
+    toggleBlocks(editor, 'ul');
+    expect(editor.innerHTML).toBe('<p>a<br>b</p>');
+  });
+
+  it('changes every selected line when the selection ends on the editor itself', () => {
+    setup('first<p>second</p>');
+    const first = editor.firstChild as Text;
+    document.getSelection()?.setBaseAndExtent(first, 2, editor, 2);
+    toggleBlocks(editor, 'h2');
+    expect(editor.innerHTML).toBe('<h2>first</h2><h2>second</h2>');
+  });
+
   it('does not count formatting of a nested item for its parent', () => {
     setup(NESTED);
     select('a');
