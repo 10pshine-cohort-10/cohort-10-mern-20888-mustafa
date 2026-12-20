@@ -8,10 +8,16 @@ import {
 } from 'react';
 import {
   captureStructure,
+  clearBlocks,
   currentBlockType,
+  formatsInSelection,
+  isBlockFormat,
   toggleBlocks,
+  withLineSelected,
   type BlockType,
+  type ClearableFormat,
 } from '../utils/editorBlocks';
+import { ClearFormatMenu } from './ClearFormatMenu';
 
 export interface RichTextEditorProps {
   id: string;
@@ -311,16 +317,51 @@ export function RichTextEditor({
   };
 
   // Headings, quote and lists are toggles: a second click gives plain paragraphs.
-  const toggleBlock = (type: BlockType): void => {
+  const toggleBlock = (type: BlockType): void => changeBlocks((el) => toggleBlocks(el, type));
+
+  const changeBlocks = (change: (el: HTMLElement) => void): void => {
     const el = editorRef.current;
     if (disabled || !el) {
       return;
     }
     el.focus();
     const undo = captureStructure(el);
-    toggleBlocks(el, type);
+    change(el);
     emitChange();
     blockChangesRef.current.push({ after: el.innerHTML, undo });
+    syncActiveMarks();
+  };
+
+  // Removes one kind of formatting from the selection (or the caret's line), or all of it.
+  const clearFormat = (format: ClearableFormat | 'all'): void => {
+    const el = editorRef.current;
+    if (disabled || !el) {
+      return;
+    }
+    el.focus();
+    const present = formatsInSelection(el);
+    if (present.some((item) => isBlockFormat(item) && (format === 'all' || format === item))) {
+      changeBlocks((root) => clearBlocks(root, format));
+    }
+    if (isBlockFormat(format)) {
+      return;
+    }
+    withLineSelected(el, () => {
+      if (format === 'all') {
+        document.execCommand('removeFormat');
+        if (present.includes('link')) {
+          document.execCommand('unlink');
+        }
+      } else if (format === 'link') {
+        document.execCommand('unlink');
+      } else {
+        // On partly formatted text the first toggle formats all of it, the next removes it.
+        for (let i = 0; i < 3 && formatsInSelection(el).includes(format); i += 1) {
+          document.execCommand(format);
+        }
+      }
+    });
+    emitChange();
     syncActiveMarks();
   };
 
@@ -484,17 +525,11 @@ export function RichTextEditor({
         >
           Quote
         </button>
-        <button
-          type="button"
-          className="editor-tool-btn editor-tool-btn--clear"
-          aria-label="Clear formatting"
-          title="Clear formatting"
+        <ClearFormatMenu
           disabled={disabled}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => runCommand('removeFormat')}
-        >
-          Clear
-        </button>
+          getFormats={() => (editorRef.current ? formatsInSelection(editorRef.current) : [])}
+          onClear={clearFormat}
+        />
       </div>
 
       <div

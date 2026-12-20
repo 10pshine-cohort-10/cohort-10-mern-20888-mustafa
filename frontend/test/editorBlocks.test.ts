@@ -1,6 +1,8 @@
 import {
   captureStructure,
+  clearBlocks,
   currentBlockType,
+  formatsInSelection,
   toggleBlocks,
   type BlockType,
 } from '../src/utils/editorBlocks';
@@ -84,5 +86,30 @@ describe('captureStructure', () => {
     toggleBlocks(editor, 'ul');
     undo();
     expect(editor.innerHTML).toBe(LINES);
+  });
+});
+
+describe('clear menu', () => {
+  it('lists only the formatting in the selection', () => {
+    setup('<h2>a</h2><p>b <b>c</b></p><ul><li><i>d</i></li></ul>');
+    select('b ', 'c');
+    expect(formatsInSelection(editor)).toEqual(['bold']);
+    select('a', 'd');
+    expect(formatsInSelection(editor)).toEqual(['bold', 'italic', 'h2', 'ul']);
+  });
+
+  it('uses the whole line when there is only a caret', () => {
+    setup('<blockquote>b <b>c</b></blockquote>');
+    select('b ');
+    expect(formatsInSelection(editor)).toEqual(['bold', 'blockquote']);
+  });
+
+  it('removes one kind of block and leaves the others', () => {
+    setup('<h2>a</h2><h3>b</h3>');
+    select('a', 'b');
+    clearBlocks(editor, 'h2');
+    expect(editor.innerHTML).toBe('<p>a</p><h3>b</h3>');
+    clearBlocks(editor, 'all');
+    expect(editor.innerHTML).toBe('<p>a</p><p>b</p>');
   });
 });

@@ -40,6 +40,31 @@ function wrapLooseText(parent: HTMLElement): void {
   }
 }
 
+/** Wraps loose text in the whole note; moving nodes resets the selection, so it is put back. */
+function wrapAllLooseText(editor: HTMLElement): void {
+  const selection = document.getSelection();
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {};
+  const before = editor.childNodes.length;
+  const wasLoose = Array.from(editor.childNodes).some((node) => !isBlock(node));
+  wrapLooseText(editor);
+  editor.querySelectorAll('blockquote').forEach((quote) => {
+    if (Array.from(quote.children).some(isBlock)) {
+      wrapLooseText(quote);
+    }
+  });
+  if (
+    (wasLoose || editor.childNodes.length !== before) &&
+    anchorNode &&
+    focusNode &&
+    anchorNode !== editor &&
+    focusNode !== editor &&
+    editor.contains(anchorNode) &&
+    editor.contains(focusNode)
+  ) {
+    selection?.setBaseAndExtent(anchorNode, anchorOffset ?? 0, focusNode, focusOffset ?? 0);
+  }
+}
+
 /** Every line of the note: a paragraph, heading, quote or list item. */
 function collectLines(parent: HTMLElement): HTMLElement[] {
   return Array.from(parent.children).flatMap((child) => {
@@ -207,21 +232,28 @@ function joinLists(item: HTMLElement): void {
 
 /** Applies a block type to the selected lines; if they all have it already, removes it. */
 export function toggleBlocks(editor: HTMLElement, type: BlockType): void {
-  wrapLooseText(editor);
-  editor.querySelectorAll('blockquote').forEach((quote) => {
-    if (Array.from(quote.children).some(isBlock)) {
-      wrapLooseText(quote);
-    }
-  });
+  wrapAllLooseText(editor);
   if (!editor.hasChildNodes()) {
     const empty = document.createElement('p');
     empty.append(document.createElement('br'));
     editor.append(empty);
   }
 
-  const selection = document.getSelection();
   const selected = selectedLines(editor);
   const lines = selected.length > 0 ? selected : collectLines(editor).slice(0, 1);
+  convertLines(editor, lines, lines.every((line) => lineType(line) === type) ? 'p' : type);
+}
+
+/** Turns the selected lines of one kind (or of every kind) back into paragraphs. */
+export function clearBlocks(editor: HTMLElement, type: string): void {
+  const lines = selectedLines(editor).filter((line) =>
+    type === 'all' ? lineType(line) !== 'p' : lineType(line) === type,
+  );
+  convertLines(editor, lines, 'p');
+}
+
+function convertLines(editor: HTMLElement, lines: HTMLElement[], target: BlockType): void {
+  const selection = document.getSelection();
   if (!selection || lines.length === 0) {
     return;
   }
@@ -230,7 +262,6 @@ export function toggleBlocks(editor: HTMLElement, type: BlockType): void {
   const backwards =
     range !== null && (range.startContainer !== anchorNode || range.startOffset !== anchorOffset);
 
-  const target = lines.every((line) => lineType(line) === type) ? 'p' : type;
   const converted = new Map<Node, HTMLElement>();
   for (const line of lines) {
     converted.set(line, convertLine(editor, line, target));
@@ -277,4 +308,111 @@ export function captureStructure(editor: HTMLElement): () => void {
       selection?.setBaseAndExtent(...saved);
     }
   };
+}
+
+export type ClearableFormat =
+  | 'bold'
+  | 'italic'
+  | 'underline'
+  | 'strikeThrough'
+  | 'link'
+  | 'h1'
+  | 'pre'
+  | Exclude<BlockType, 'p'>;
+
+const INLINE_SELECTORS: Array<[ClearableFormat, string]> = [
+  ['bold', 'b, strong, [style*="font-weight: bold"]'],
+  ['italic', 'i, em, [style*="font-style: italic"]'],
+  ['underline', 'u, [style*="underline"]'],
+  ['strikeThrough', 's, strike, [style*="line-through"]'],
+  ['link', 'a'],
+];
+const BLOCK_FORMATS: ClearableFormat[] = ['h1', 'h2', 'h3', 'pre', 'blockquote', 'ul', 'ol'];
+
+export function isBlockFormat(format: string): boolean {
+  return (BLOCK_FORMATS as string[]).includes(format);
+}
+
+/** With only a caret, the line it is in counts as the selection. */
+function selectedRange(editor: HTMLElement): Range | null {
+  const selection = document.getSelection();
+  if (!selection || selection.rangeCount === 0 || !editor.contains(selection.anchorNode)) {
+    return null;
+  }
+  const range = selection.getRangeAt(0);
+  if (!range.collapsed) {
+    return range;
+  }
+  const [line] = selectedLines(editor);
+  if (!line) {
+    return null;
+  }
+  const whole = document.createRange();
+  const nodes = ownNodes(line);
+  whole.selectNodeContents(line);
+  if (nodes.length > 0) {
+    whole.setEndAfter(nodes[nodes.length - 1]);
+  }
+  return whole;
+}
+
+/** The formatting found in the selected text, for the Clear menu. */
+export function formatsInSelection(editor: HTMLElement): ClearableFormat[] {
+  wrapAllLooseText(editor);
+  const range = selectedRange(editor);
+  if (!range) {
+    return [];
+  }
+  const found = new Set<string>(selectedLines(editor).map(lineType));
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const text = walker.currentNode as Text;
+    const start = text === range.startContainer ? range.startOffset : 0;
+    const end = text === range.endContainer ? range.endOffset : text.length;
+    if (range.intersectsNode(text) && end > start) {
+      for (const [format, selector] of INLINE_SELECTORS) {
+        const match = text.parentElement?.closest(selector);
+        if (match && match !== editor && editor.contains(match)) {
+          found.add(format);
+        }
+      }
+    }
+  }
+  return [...INLINE_SELECTORS.map(([format]) => format), ...BLOCK_FORMATS].filter((format) =>
+    found.has(format),
+  );
+}
+
+/** Selects the caret's whole line while `action` runs, then puts the caret back. */
+export function withLineSelected(editor: HTMLElement, action: () => void): void {
+  const selection = document.getSelection();
+  const line = selection?.isCollapsed ? selectedLines(editor)[0] : undefined;
+  const whole = line ? selectedRange(editor) : null;
+  if (!selection || !line || !whole) {
+    action();
+    return;
+  }
+  const beforeCaret = document.createRange();
+  beforeCaret.selectNodeContents(line);
+  beforeCaret.setEnd(selection.anchorNode ?? line, selection.anchorOffset);
+  let offset = beforeCaret.toString().length;
+
+  selection.setBaseAndExtent(
+    whole.startContainer,
+    whole.startOffset,
+    whole.endContainer,
+    whole.endOffset,
+  );
+  action();
+
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const { length } = walker.currentNode as Text;
+    if (offset <= length) {
+      selection.collapse(walker.currentNode, offset);
+      return;
+    }
+    offset -= length;
+  }
+  selection.collapse(line, 0);
 }
