@@ -1491,16 +1491,19 @@ a {
   pointer-events: none;
 }
 
+/* Regular weight, so Bold can be switched on and off inside a heading. */
 .editor-surface h2 {
   font-family: var(--font-serif);
-  font-size: 1.5rem;
+  font-size: 1.75rem;
+  font-weight: 400;
   line-height: calc(var(--rule) * 2);
   margin: 0;
 }
 
 .editor-surface h3 {
   font-family: var(--font-serif);
-  font-size: 1.25rem;
+  font-size: 1.375rem;
+  font-weight: 400;
   line-height: calc(var(--rule) * 1.5);
   margin: 0;
 }

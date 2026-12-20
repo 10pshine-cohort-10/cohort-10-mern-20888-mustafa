@@ -1,0 +1,88 @@
+import {
+  captureStructure,
+  currentBlockType,
+  toggleBlocks,
+  type BlockType,
+} from '../src/utils/editorBlocks';
+
+const LINES = '<p>one <b>bold</b></p><p>two</p><p>three</p>';
+let editor: HTMLElement;
+
+function setup(html: string): void {
+  document.body.innerHTML = `<div id="editor">${html}</div>`;
+  editor = document.getElementById('editor') as HTMLElement;
+}
+
+/** Selects from the start of one text to the end of another (or puts the caret in one). */
+function select(from: string, to?: string): void {
+  const find = (text: string): Node => {
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent === text) {
+        return walker.currentNode;
+      }
+    }
+    throw new Error(`No text "${text}"`);
+  };
+  const start = find(from);
+  const end = to ? find(to) : start;
+  document.getSelection()?.setBaseAndExtent(start, to ? 0 : 1, end, to ? to.length : 1);
+}
+
+describe('toggleBlocks', () => {
+  it.each<BlockType>(['h2', 'h3', 'blockquote', 'ul', 'ol'])(
+    'a second click on %s brings back every selected line',
+    (type) => {
+      setup(LINES);
+      select('one ', 'three');
+      toggleBlocks(editor, type);
+      expect(currentBlockType(editor)).toBe(type);
+      expect(editor.querySelectorAll(type === 'ul' || type === 'ol' ? 'li' : type)).toHaveLength(3);
+      toggleBlocks(editor, type);
+      expect(editor.innerHTML).toBe(LINES);
+    },
+  );
+
+  it('changes only the line with the caret, even when its text is not in a block yet', () => {
+    setup('first<p>second</p>');
+    select('first');
+    toggleBlocks(editor, 'h3');
+    expect(editor.innerHTML).toBe('<h3>first</h3><p>second</p>');
+  });
+
+  it('takes one item out of a list and joins the list again', () => {
+    const list = '<ol><li>a</li><li>b</li><li>c</li></ol>';
+    setup(list);
+    select('b');
+    toggleBlocks(editor, 'ol');
+    expect(editor.innerHTML).toBe('<ol><li>a</li></ol><p>b</p><ol><li>c</li></ol>');
+    toggleBlocks(editor, 'ol');
+    expect(editor.innerHTML).toBe(list);
+  });
+
+  it('takes a nested item out without leaving an empty list behind', () => {
+    setup('<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>');
+    select('b');
+    toggleBlocks(editor, 'ul');
+    expect(editor.innerHTML).toBe('<ul><li>a</li></ul><p>b</p><ul><li>c</li></ul>');
+  });
+
+  it('gives mixed lines the same type first', () => {
+    setup('<h3>a</h3><p>b</p>');
+    select('a', 'b');
+    expect(currentBlockType(editor)).toBeNull();
+    toggleBlocks(editor, 'h3');
+    expect(editor.innerHTML).toBe('<h3>a</h3><h3>b</h3>');
+  });
+});
+
+describe('captureStructure', () => {
+  it('undoes a block change', () => {
+    setup(LINES);
+    select('one ', 'three');
+    const undo = captureStructure(editor);
+    toggleBlocks(editor, 'ul');
+    undo();
+    expect(editor.innerHTML).toBe(LINES);
+  });
+});
