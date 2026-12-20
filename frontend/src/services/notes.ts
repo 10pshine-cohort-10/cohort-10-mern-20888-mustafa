@@ -9,6 +9,8 @@ import type {
   NotesImportPayload,
   NotesListPayload,
   NotesSortOption,
+  NoteVersionDto,
+  NoteVersionsPayload,
   UpdateNoteInput,
 } from '../types/api';
 
@@ -78,6 +80,20 @@ export async function updateNote(
     },
   );
   return res.data.note;
+}
+
+export async function listNoteVersions(
+  id: string,
+  signal?: AbortSignal,
+): Promise<NoteVersionDto[]> {
+  const res = await apiRequest<ApiSuccessResponse<NoteVersionsPayload>>(
+    `/api/notes/${encodeURIComponent(id)}/versions`,
+    {
+      method: 'GET',
+      signal,
+    },
+  );
+  return res.data.versions;
 }
 
 export async function deleteNote(id: string, signal?: AbortSignal): Promise<void> {

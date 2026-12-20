@@ -50,6 +50,17 @@ export interface NotePayload {
   note: NoteDto;
 }
 
+export interface NoteVersionDto {
+  id: string;
+  title: string;
+  content: string;
+  savedAt: string;
+}
+
+export interface NoteVersionsPayload {
+  versions: NoteVersionDto[];
+}
+
 export interface CreateNoteInput {
   title: string;
   content: string;

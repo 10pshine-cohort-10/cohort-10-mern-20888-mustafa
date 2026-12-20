@@ -16,6 +16,7 @@ A full-stack notes app where each user signs up, logs in and keeps their own pri
 
 - Search and sort notes (last updated, created, title)
 - Export all notes as a JSON backup and import it back, or download a readable plain-text copy
+- Version history: the last 20 saved versions of each note, with the changed words highlighted, and one-click restore
 - Real-time sync: changes in one tab show up in your other tabs (Socket.IO)
 - Profile page with a live note count
 - Unsaved edits are kept as a draft and restored if you close or reload the tab. Confirming "leave without saving" on an in-app link discards the draft
@@ -145,8 +146,8 @@ Open <http://localhost:5174>, create an account and start writing.
 Backend tests run against a separate database, `mongodb://127.0.0.1:27018/cohort_notes_test` by default (override with `TEST_MONGODB_URI`). The test setup refuses to clear any database whose name does not end in `_test`, so your real data is safe.
 
 ```bash
-(cd backend && npm test)     # 31 tests
-(cd frontend && npm test)    # 35 tests
+(cd backend && npm test)     # 34 tests
+(cd frontend && npm test)    # 40 tests
 ```
 
 ## Code quality
@@ -157,20 +158,21 @@ SonarQube (Community Build) runs on the whole project. The final scan passes the
 
 All endpoints are under `/api`. Full request and response details are in [docs/API.md](docs/API.md).
 
-| Method   | Path                | Auth | Description                        |
-| -------- | ------------------- | ---- | ---------------------------------- |
-| `GET`    | `/api/health`       | No   | Health check                       |
-| `POST`   | `/api/auth/signup`  | No   | Create an account                  |
-| `POST`   | `/api/auth/login`   | No   | Log in (sets the session cookie)   |
-| `GET`    | `/api/auth/me`      | Yes  | Current user                       |
-| `POST`   | `/api/auth/logout`  | No   | Log out (clears the cookie)        |
-| `GET`    | `/api/notes`        | Yes  | List notes (paging, search, sort)  |
-| `POST`   | `/api/notes`        | Yes  | Create a note                      |
-| `GET`    | `/api/notes/:id`    | Yes  | Get one note                       |
-| `PATCH`  | `/api/notes/:id`    | Yes  | Update a note                      |
-| `DELETE` | `/api/notes/:id`    | Yes  | Delete a note                      |
-| `GET`    | `/api/notes/export` | Yes  | Export all notes as JSON           |
-| `POST`   | `/api/notes/import` | Yes  | Import up to 100 notes per request |
+| Method   | Path                      | Auth | Description                        |
+| -------- | ------------------------- | ---- | ---------------------------------- |
+| `GET`    | `/api/health`             | No   | Health check                       |
+| `POST`   | `/api/auth/signup`        | No   | Create an account                  |
+| `POST`   | `/api/auth/login`         | No   | Log in (sets the session cookie)   |
+| `GET`    | `/api/auth/me`            | Yes  | Current user                       |
+| `POST`   | `/api/auth/logout`        | No   | Log out (clears the cookie)        |
+| `GET`    | `/api/notes`              | Yes  | List notes (paging, search, sort)  |
+| `POST`   | `/api/notes`              | Yes  | Create a note                      |
+| `GET`    | `/api/notes/:id`          | Yes  | Get one note                       |
+| `PATCH`  | `/api/notes/:id`          | Yes  | Update a note                      |
+| `GET`    | `/api/notes/:id/versions` | Yes  | Earlier versions of a note         |
+| `DELETE` | `/api/notes/:id`          | Yes  | Delete a note                      |
+| `GET`    | `/api/notes/export`       | Yes  | Export all notes as JSON           |
+| `POST`   | `/api/notes/import`       | Yes  | Import up to 100 notes per request |
 
 ## Security
 
@@ -186,4 +188,5 @@ All endpoints are under `/api`. Full request and response details are in [docs/A
 - The dashboard imports files up to 10 MB and 5,000 notes. Export has no limit, so a bigger backup has to be split into smaller JSON files before importing it.
 - MongoDB runs as a single instance, so there are no multi-document transactions.
 - Frontend test coverage is about 51%; the header, theme toggle and pagination components need more tests.
+- Version history is not part of the JSON export, and deleting a note deletes its history.
 - No password reset or email verification (not required for this project).

@@ -36,15 +36,16 @@ async function clearTestCollections(): Promise<void> {
 export const mochaHooks = {
   async beforeAll(): Promise<void> {
     try {
-      const [{ connectDb, disconnectDb }, { Note }, { User }] = await Promise.all([
+      const [{ connectDb, disconnectDb }, { Note }, { NoteVersion }, { User }] = await Promise.all([
         import('../src/config/db'),
         import('../src/models/Note'),
+        import('../src/models/NoteVersion'),
         import('../src/models/User'),
       ]);
       disconnectDbFn = disconnectDb;
       await connectDb();
       assertSafeTestDatabase();
-      await Promise.all([User.init(), Note.init()]);
+      await Promise.all([User.init(), Note.init(), NoteVersion.init()]);
     } catch (error: unknown) {
       throw new Error('Test database setup failed', { cause: error });
     }

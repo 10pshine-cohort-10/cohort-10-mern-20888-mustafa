@@ -4,7 +4,8 @@ import { Error as MongooseError, Types } from 'mongoose';
 import type { z } from 'zod';
 import { logger } from '../config/logger';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
-import { Note } from '../models/Note';
+import { Note, type INote } from '../models/Note';
+import { MAX_VERSIONS_PER_NOTE, NoteVersion } from '../models/NoteVersion';
 import { emitNotesChanged } from '../realtime/socket';
 import {
   createNoteSchema,
@@ -15,7 +16,7 @@ import {
   type NotesSortOption,
 } from '../schemas/notes';
 import { AppError } from '../utils/AppError';
-import { toNoteResponse } from '../utils/sanitize';
+import { sanitizeRichText, toNoteResponse } from '../utils/sanitize';
 
 export const notesRouter = Router();
 
@@ -200,24 +201,86 @@ notesRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+/**
+ * Keeps the text a save just replaced. The note itself is already saved, so a
+ * failure here is logged instead of making the save look like it failed.
+ */
+async function recordVersion(previous: INote & { _id: Types.ObjectId }): Promise<void> {
+  try {
+    await NoteVersion.create({
+      noteId: previous._id,
+      userId: previous.userId,
+      title: previous.title,
+      content: previous.content,
+      savedAt: previous.updatedAt,
+    });
+    const outdated = await NoteVersion.find({ noteId: previous._id })
+      .sort({ savedAt: -1, _id: -1 })
+      .skip(MAX_VERSIONS_PER_NOTE)
+      .select('_id')
+      .lean();
+    if (outdated.length > 0) {
+      await NoteVersion.deleteMany({ _id: { $in: outdated.map((version) => version._id) } });
+    }
+  } catch (error: unknown) {
+    logger.error({ err: error }, 'Failed to record a note version');
+  }
+}
+
+notesRouter.get('/:id/versions', async (req: Request, res: Response): Promise<void> => {
+  const noteId = parseNoteId(req.params.id);
+  const user = getAuthUser(res);
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    if (!(await Note.exists({ _id: noteId, userId: user.id }))) {
+      throw new AppError(404, 'Note not found');
+    }
+    const versions = await NoteVersion.find({ noteId, userId: user.id })
+      .sort({ savedAt: -1, _id: -1 })
+      .limit(MAX_VERSIONS_PER_NOTE)
+      .lean();
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        versions: versions.map((version) => ({
+          id: version._id.toString(),
+          title: version.title,
+          content: sanitizeRichText(version.content),
+          savedAt: version.savedAt,
+        })),
+      },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
 notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => {
   const noteId = parseNoteId(req.params.id);
   const { title, content } = parseWithSchema(updateNoteSchema, req.body);
   const user = getAuthUser(res);
 
-  const updates: { title?: string; content?: string } = {};
+  const updates: { title?: string; content?: string; updatedAt: Date } = { updatedAt: new Date() };
   if (title !== undefined) updates.title = title;
   if (content !== undefined) updates.content = content;
 
   try {
-    const note = await Note.findOneAndUpdate(
+    // Returns the replaced note in the same step, so two saves at once can't
+    // skip a version or record one twice.
+    const previous = await Note.findOneAndUpdate(
       { _id: noteId, userId: user.id },
       { $set: updates },
-      { returnDocument: 'after', runValidators: true },
+      { returnDocument: 'before', runValidators: true, timestamps: false },
     ).lean();
 
-    if (!note) {
+    if (!previous) {
       throw new AppError(404, 'Note not found');
+    }
+    const note = { ...previous, ...updates };
+    if (note.title !== previous.title || note.content !== previous.content) {
+      await recordVersion(previous);
     }
     emitNotesChanged(user.id, { action: 'updated' });
 
@@ -239,6 +302,9 @@ notesRouter.delete('/:id', async (req: Request, res: Response): Promise<void> =>
     if (!note) {
       throw new AppError(404, 'Note not found');
     }
+    await NoteVersion.deleteMany({ noteId: note._id }).catch((versionError: unknown) => {
+      logger.error({ err: versionError }, 'Failed to delete the versions of a deleted note');
+    });
     emitNotesChanged(user.id, { action: 'deleted' });
 
     res.status(200).json({
