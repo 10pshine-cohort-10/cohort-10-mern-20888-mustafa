@@ -22,38 +22,43 @@ function isBlank(node: Node): boolean {
   return !node.textContent?.trim();
 }
 
-/** Puts loose text (e.g. the first typed line) into paragraphs so every line has a block. */
-function wrapLooseText(parent: HTMLElement): void {
+/**
+ * Puts loose text (e.g. the first typed line) into paragraphs so every line has
+ * a block. Returns whether anything moved.
+ */
+function wrapLooseText(parent: HTMLElement): boolean {
   let run: HTMLElement | null = null;
+  let changed = false;
   for (const child of Array.from(parent.childNodes)) {
     if (isBlock(child)) {
       run = null;
     } else if (!run && child.nodeType === Node.TEXT_NODE && isBlank(child)) {
       child.remove(); // whitespace between blocks
+      changed = true;
     } else {
       if (!run) {
         run = document.createElement('p');
         child.before(run);
       }
       run.append(child);
+      changed = true;
     }
   }
+  return changed;
 }
 
 /** Wraps loose text in the whole note; moving nodes resets the selection, so it is put back. */
 function wrapAllLooseText(editor: HTMLElement): void {
   const selection = document.getSelection();
-  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {};
-  const before = editor.childNodes.length;
-  const wasLoose = Array.from(editor.childNodes).some((node) => !isBlock(node));
-  wrapLooseText(editor);
+  const { anchorNode, anchorOffset = 0, focusNode, focusOffset = 0 } = selection ?? {};
+  let changed = wrapLooseText(editor);
   editor.querySelectorAll('blockquote').forEach((quote) => {
     if (Array.from(quote.children).some(isBlock)) {
-      wrapLooseText(quote);
+      changed = wrapLooseText(quote) || changed;
     }
   });
   if (
-    (wasLoose || editor.childNodes.length !== before) &&
+    changed &&
     anchorNode &&
     focusNode &&
     anchorNode !== editor &&
@@ -61,8 +66,17 @@ function wrapAllLooseText(editor: HTMLElement): void {
     editor.contains(anchorNode) &&
     editor.contains(focusNode)
   ) {
-    selection?.setBaseAndExtent(anchorNode, anchorOffset ?? 0, focusNode, focusOffset ?? 0);
+    selection?.setBaseAndExtent(
+      anchorNode,
+      clampOffset(anchorNode, anchorOffset),
+      focusNode,
+      clampOffset(focusNode, focusOffset),
+    );
   }
+}
+
+function clampOffset(node: Node, offset: number): number {
+  return Math.min(offset, node instanceof Text ? node.length : node.childNodes.length);
 }
 
 /** Every line of the note: a paragraph, heading, quote or list item. */
@@ -90,6 +104,50 @@ function lineType(line: HTMLElement): string {
   return line.closest('blockquote') ? 'blockquote' : line.tagName.toLowerCase();
 }
 
+/** The parts of the note a line covers; text after a nested list is a second part. */
+function ownRanges(line: HTMLElement): Range[] {
+  const ranges: Range[] = [];
+  let previous: ChildNode | null = null;
+  for (const node of ownNodes(line)) {
+    if (!previous || previous.nextSibling !== node) {
+      const range = document.createRange();
+      range.setStartBefore(node);
+      ranges.push(range);
+    }
+    ranges[ranges.length - 1].setEndAfter(node);
+    previous = node;
+  }
+  if (ranges.length === 0) {
+    const range = document.createRange();
+    range.setStart(line, 0);
+    ranges.push(range);
+  }
+  return ranges;
+}
+
+function touches(range: Range, part: Range): boolean {
+  return (
+    range.compareBoundaryPoints(Range.END_TO_START, part) <= 0 &&
+    range.compareBoundaryPoints(Range.START_TO_END, part) >= 0
+  );
+}
+
+/** Whether the selection covers at least one character of the line's own text. */
+function coversText(range: Range, line: HTMLElement): boolean {
+  return ownRanges(line).some((part) => {
+    if (!touches(range, part)) {
+      return false;
+    }
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
+      part.setStart(range.startContainer, range.startOffset);
+    }
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
+      part.setEnd(range.endContainer, range.endOffset);
+    }
+    return part.toString() !== '';
+  });
+}
+
 function selectedLines(editor: HTMLElement): HTMLElement[] {
   const selection = document.getSelection();
   if (!selection || selection.rangeCount === 0) {
@@ -100,47 +158,39 @@ function selectedLines(editor: HTMLElement): HTMLElement[] {
     return [];
   }
 
-  const touched = collectLines(editor).filter((line) => {
-    const nodes = ownNodes(line);
-    const span = document.createRange();
-    span.selectNodeContents(line);
-    if (nodes.length > 0) {
-      span.setEndAfter(nodes[nodes.length - 1]);
+  const lines = collectLines(editor);
+  if (range.collapsed) {
+    // the innermost line around the caret, so a nested item wins over its parent
+    for (let node: Node | null = range.startContainer; node && node !== editor;) {
+      if (lines.includes(node as HTMLElement)) {
+        return [node as HTMLElement];
+      }
+      node = node.parentNode;
     }
-    return (
-      range.compareBoundaryPoints(Range.END_TO_START, span) <= 0 &&
-      range.compareBoundaryPoints(Range.START_TO_END, span) >= 0
-    );
-  });
+  }
+  const touched = lines.filter((line) => ownRanges(line).some((part) => touches(range, part)));
   if (range.collapsed || touched.length < 2) {
     return touched.slice(0, 1);
   }
 
   // A selection can end right at the edge of a line without covering any of it
   // (triple-click does this); such a line is not part of the selection.
-  const edgeText = (line: HTMLElement, edge: 'start' | 'end'): string => {
-    const part = document.createRange();
-    part.selectNodeContents(line);
-    if (edge === 'start') {
-      part.setStart(range.startContainer, range.startOffset);
-    } else {
-      part.setEnd(range.endContainer, range.endOffset);
-    }
-    return part.toString();
-  };
-  const first = touched[0];
   const last = touched[touched.length - 1];
   const covered = touched.filter(
     (line) =>
-      !(line === last && line.contains(range.endContainer) && !edgeText(line, 'end')) &&
-      !(
-        line === first &&
-        line.contains(range.startContainer) &&
-        !isBlank(line) &&
-        !edgeText(line, 'start')
-      ),
+      coversText(range, line) ||
+      (ownNodes(line).every(isBlank) && !(line === last && line.contains(range.endContainer))),
   );
-  return covered.length > 0 ? covered : [first];
+  return covered.length > 0 ? covered : [touched[0]];
+}
+
+/** Every block format on a line; a heading or list item can also be inside a quote. */
+function lineFormats(line: HTMLElement): string[] {
+  const own = line.tagName === 'LI' ? lineType(line) : line.tagName.toLowerCase();
+  return [
+    ...(['p', 'div', 'blockquote'].includes(own) ? [] : [own]),
+    ...(line.closest('blockquote') ? ['blockquote'] : []),
+  ];
 }
 
 /** The type shared by all selected lines, or null when they differ. */
@@ -168,7 +218,7 @@ function tidy(node: Node | null): void {
 }
 
 /** Turns one line into `type`, splitting the list or quote it was part of. */
-function convertLine(editor: HTMLElement, line: HTMLElement, type: BlockType): HTMLElement {
+function convertLine(editor: HTMLElement, line: HTMLElement, type: string): HTMLElement {
   const next = document.createElement(type === 'ul' || type === 'ol' ? 'li' : type);
   let block: HTMLElement = next;
   if (next.tagName === 'LI') {
@@ -177,10 +227,26 @@ function convertLine(editor: HTMLElement, line: HTMLElement, type: BlockType): H
   }
 
   if (line.tagName === 'LI') {
-    // items nested under this one move up a level and follow it
-    const nested = Array.from(line.children).filter(isList);
-    line.after(...nested.flatMap((list) => Array.from(list.childNodes)));
-    nested.forEach((list) => list.remove());
+    // items nested under this one move up a level and follow it; text after them
+    // becomes an item of its own so nothing changes order
+    const children = Array.from(line.childNodes);
+    const firstList = children.findIndex(isList);
+    const following: Node[] = [];
+    let rest: HTMLElement | null = null;
+    for (const node of firstList < 0 ? [] : children.slice(firstList)) {
+      if (isList(node)) {
+        following.push(...Array.from(node.childNodes));
+        node.remove();
+        rest = null;
+      } else if (rest) {
+        rest.append(node);
+      } else if (!isBlank(node)) {
+        rest = document.createElement('li');
+        rest.append(node);
+        following.push(rest);
+      }
+    }
+    line.after(...following);
   }
 
   let top = line;
@@ -241,18 +307,28 @@ export function toggleBlocks(editor: HTMLElement, type: BlockType): void {
 
   const selected = selectedLines(editor);
   const lines = selected.length > 0 ? selected : collectLines(editor).slice(0, 1);
-  convertLines(editor, lines, lines.every((line) => lineType(line) === type) ? 'p' : type);
+  const target = lines.every((line) => lineType(line) === type) ? 'p' : type;
+  convertLines(editor, lines, () => target);
 }
 
-/** Turns the selected lines of one kind (or of every kind) back into paragraphs. */
+/**
+ * Removes one block format from the selected lines, or all of them. Removing just
+ * one keeps the other: a heading in a quote stays a heading when the quote goes.
+ */
 export function clearBlocks(editor: HTMLElement, type: string): void {
   const lines = selectedLines(editor).filter((line) =>
-    type === 'all' ? lineType(line) !== 'p' : lineType(line) === type,
+    type === 'all' ? lineFormats(line).length > 0 : lineFormats(line).includes(type),
   );
-  convertLines(editor, lines, 'p');
+  convertLines(editor, lines, (line) =>
+    type === 'all' ? 'p' : (lineFormats(line).find((format) => format !== type) ?? 'p'),
+  );
 }
 
-function convertLines(editor: HTMLElement, lines: HTMLElement[], target: BlockType): void {
+function convertLines(
+  editor: HTMLElement,
+  lines: HTMLElement[],
+  targetOf: (line: HTMLElement) => string,
+): void {
   const selection = document.getSelection();
   if (!selection || lines.length === 0) {
     return;
@@ -262,27 +338,45 @@ function convertLines(editor: HTMLElement, lines: HTMLElement[], target: BlockTy
   const backwards =
     range !== null && (range.startContainer !== anchorNode || range.startOffset !== anchorOffset);
 
+  // An endpoint on the editor itself (Select all can do this) means "before/after
+  // this child", so remember the line there; its position may change below.
+  const allLines = collectLines(editor);
+  const lineAtEdge = (offset: number, atStart: boolean): HTMLElement | undefined => {
+    const child = editor.childNodes[atStart ? offset : offset - 1] ?? null;
+    const inside = allLines.filter((line) => child?.contains(line));
+    return atStart ? (inside[0] ?? allLines.at(-1)) : (inside.at(-1) ?? allLines[0]);
+  };
+  const collapsed = anchorNode === focusNode && anchorOffset === focusOffset;
+  const anchorLine = lineAtEdge(anchorOffset, collapsed || !backwards);
+  const focusLine = lineAtEdge(focusOffset, collapsed || backwards);
+
   const converted = new Map<Node, HTMLElement>();
   for (const line of lines) {
-    converted.set(line, convertLine(editor, line, target));
+    converted.set(line, convertLine(editor, line, targetOf(line)));
   }
   const results = [...converted.values()];
   results.forEach(joinLists);
 
   // Text nodes were moved, not copied, so most selections are still valid.
-  const restore = (node: Node | null, offset: number, atStart: boolean): [Node, number] => {
-    const moved = node ? (converted.get(node) ?? node) : null;
-    if (moved && moved !== editor && editor.contains(moved) && !isList(moved)) {
-      return [moved, Math.min(offset, moved.childNodes.length || (moved.textContent ?? '').length)];
+  const restore = (
+    node: Node | null,
+    offset: number,
+    edge: HTMLElement | undefined,
+    atStart: boolean,
+  ): [Node, number] => {
+    const origin = node === editor ? (edge ?? null) : node;
+    const moved = origin ? (converted.get(origin) ?? origin) : null;
+    if (moved && editor.contains(moved) && !isList(moved)) {
+      const wanted = node !== editor ? offset : atStart ? 0 : Infinity;
+      return [moved, clampOffset(moved, wanted)];
     }
     return atStart
       ? [results[0], 0]
       : [results[results.length - 1], results[results.length - 1].childNodes.length];
   };
-  const collapsed = anchorNode === focusNode && anchorOffset === focusOffset;
   selection.setBaseAndExtent(
-    ...restore(anchorNode, anchorOffset, collapsed || !backwards),
-    ...restore(focusNode, focusOffset, collapsed || backwards),
+    ...restore(anchorNode, anchorOffset, anchorLine, collapsed || !backwards),
+    ...restore(focusNode, focusOffset, focusLine, collapsed || backwards),
   );
 }
 
@@ -310,85 +404,85 @@ export function captureStructure(editor: HTMLElement): () => void {
   };
 }
 
-export type ClearableFormat =
-  | 'bold'
-  | 'italic'
-  | 'underline'
-  | 'strikeThrough'
-  | 'link'
-  | 'h1'
-  | 'pre'
-  | Exclude<BlockType, 'p'>;
+export type InlineFormat = 'bold' | 'italic' | 'underline' | 'strikeThrough';
+export type ClearableFormat = InlineFormat | 'link' | 'h1' | 'pre' | Exclude<BlockType, 'p'>;
 
-const INLINE_SELECTORS: Array<[ClearableFormat, string]> = [
-  ['bold', 'b, strong, [style*="font-weight: bold"]'],
-  ['italic', 'i, em, [style*="font-style: italic"]'],
-  ['underline', 'u, [style*="underline"]'],
-  ['strikeThrough', 's, strike, [style*="line-through"]'],
-  ['link', 'a'],
-];
+const INLINE_FORMATS: ClearableFormat[] = ['bold', 'italic', 'underline', 'strikeThrough', 'link'];
 const BLOCK_FORMATS: ClearableFormat[] = ['h1', 'h2', 'h3', 'pre', 'blockquote', 'ul', 'ol'];
+
+const TAG_FORMATS: Partial<Record<string, ClearableFormat>> = {
+  B: 'bold',
+  STRONG: 'bold',
+  I: 'italic',
+  EM: 'italic',
+  U: 'underline',
+  S: 'strikeThrough',
+  STRIKE: 'strikeThrough',
+  A: 'link',
+};
 
 export function isBlockFormat(format: string): boolean {
   return (BLOCK_FORMATS as string[]).includes(format);
 }
 
-/** With only a caret, the line it is in counts as the selection. */
-function selectedRange(editor: HTMLElement): Range | null {
+/** Formatting an element has through its style attribute instead of a tag. */
+export function styleFormats(el: HTMLElement): InlineFormat[] {
+  const { fontWeight, fontStyle, textDecoration, textDecorationLine } = el.style;
+  const decoration = `${textDecoration} ${textDecorationLine}`;
+  const formats: InlineFormat[] = [];
+  if (fontWeight === 'bold' || Number(fontWeight) >= 600) formats.push('bold');
+  if (fontStyle === 'italic') formats.push('italic');
+  if (decoration.includes('underline')) formats.push('underline');
+  if (decoration.includes('line-through')) formats.push('strikeThrough');
+  return formats;
+}
+
+/** The selection, or the caret's whole line (without items nested under it). */
+function selectedRanges(editor: HTMLElement): Range[] {
   const selection = document.getSelection();
   if (!selection || selection.rangeCount === 0 || !editor.contains(selection.anchorNode)) {
-    return null;
+    return [];
   }
   const range = selection.getRangeAt(0);
-  if (!range.collapsed) {
-    return range;
-  }
-  const [line] = selectedLines(editor);
-  if (!line) {
-    return null;
-  }
-  const whole = document.createRange();
-  const nodes = ownNodes(line);
-  whole.selectNodeContents(line);
-  if (nodes.length > 0) {
-    whole.setEndAfter(nodes[nodes.length - 1]);
-  }
-  return whole;
+  return range.collapsed ? selectedLines(editor).flatMap(ownRanges) : [range];
 }
 
 /** The formatting found in the selected text, for the Clear menu. */
 export function formatsInSelection(editor: HTMLElement): ClearableFormat[] {
   wrapAllLooseText(editor);
-  const range = selectedRange(editor);
-  if (!range) {
+  const ranges = selectedRanges(editor);
+  if (ranges.length === 0) {
     return [];
   }
-  const found = new Set<string>(selectedLines(editor).map(lineType));
+  const found = new Set<string>(selectedLines(editor).flatMap(lineFormats));
+  const isSelected = (text: Text): boolean =>
+    ranges.some((range) => {
+      const start = text === range.startContainer ? range.startOffset : 0;
+      const end = text === range.endContainer ? range.endOffset : text.length;
+      return range.intersectsNode(text) && end > start;
+    });
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const text = walker.currentNode as Text;
-    const start = text === range.startContainer ? range.startOffset : 0;
-    const end = text === range.endContainer ? range.endOffset : text.length;
-    if (range.intersectsNode(text) && end > start) {
-      for (const [format, selector] of INLINE_SELECTORS) {
-        const match = text.parentElement?.closest(selector);
-        if (match && match !== editor && editor.contains(match)) {
-          found.add(format);
-        }
+    if (!isSelected(text)) {
+      continue;
+    }
+    for (let el = text.parentElement; el && el !== editor; el = el.parentElement) {
+      const byTag = TAG_FORMATS[el.tagName];
+      if (byTag) {
+        found.add(byTag);
       }
+      styleFormats(el).forEach((format) => found.add(format));
     }
   }
-  return [...INLINE_SELECTORS.map(([format]) => format), ...BLOCK_FORMATS].filter((format) =>
-    found.has(format),
-  );
+  return [...INLINE_FORMATS, ...BLOCK_FORMATS].filter((format) => found.has(format));
 }
 
 /** Selects the caret's whole line while `action` runs, then puts the caret back. */
 export function withLineSelected(editor: HTMLElement, action: () => void): void {
   const selection = document.getSelection();
   const line = selection?.isCollapsed ? selectedLines(editor)[0] : undefined;
-  const whole = line ? selectedRange(editor) : null;
-  if (!selection || !line || !whole) {
+  if (!selection || !line) {
     action();
     return;
   }
@@ -397,13 +491,17 @@ export function withLineSelected(editor: HTMLElement, action: () => void): void 
   beforeCaret.setEnd(selection.anchorNode ?? line, selection.anchorOffset);
   let offset = beforeCaret.toString().length;
 
-  selection.setBaseAndExtent(
-    whole.startContainer,
-    whole.startOffset,
-    whole.endContainer,
-    whole.endOffset,
-  );
-  action();
+  for (const part of ownRanges(line)) {
+    selection.setBaseAndExtent(
+      part.startContainer,
+      part.startOffset,
+      part.endContainer,
+      part.endOffset,
+    );
+    if (!selection.isCollapsed) {
+      action();
+    }
+  }
 
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
