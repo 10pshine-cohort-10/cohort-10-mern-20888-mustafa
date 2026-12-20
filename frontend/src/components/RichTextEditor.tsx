@@ -232,6 +232,12 @@ function liftBlocksOutOfParagraphs(root: HTMLElement): void {
   }
 }
 
+interface UndoneBlockChange {
+  before: string;
+  redo: () => void;
+  change: BlockChange;
+}
+
 interface BlockChange {
   after: string;
   /** Later browser edits that led back to the same HTML and must be undone first. */
@@ -256,6 +262,7 @@ export function RichTextEditor({
   });
   const [activeBlock, setActiveBlock] = useState<string | null>(null);
   const blockChangesRef = useRef<BlockChange[]>([]);
+  const undoneChangesRef = useRef<UndoneBlockChange[]>([]);
 
   useEffect(() => {
     const el = editorRef.current;
@@ -264,6 +271,7 @@ export function RichTextEditor({
     }
     el.innerHTML = sanitizeInitialHtml(initialHtml);
     blockChangesRef.current = [];
+    undoneChangesRef.current = [];
   }, [initialHtml]);
 
   useEffect(() => {
@@ -314,6 +322,9 @@ export function RichTextEditor({
     emitChange();
     const last = blockChangesRef.current.at(-1);
     const { inputType } = event.nativeEvent;
+    if (inputType !== 'historyUndo' && inputType !== 'historyRedo') {
+      undoneChangesRef.current = []; // a new edit ends redo, as in any editor
+    }
     if (last && inputType !== 'historyUndo' && last.after === editorRef.current?.innerHTML) {
       last.revisits += 1;
     }
@@ -342,6 +353,7 @@ export function RichTextEditor({
     change(el);
     emitChange();
     blockChangesRef.current.push({ after: el.innerHTML, revisits: 0, undo });
+    undoneChangesRef.current = [];
     syncActiveMarks();
   };
 
@@ -378,20 +390,45 @@ export function RichTextEditor({
     syncActiveMarks();
   };
 
+  // The browser's undo and redo only know its own edits, so block changes are
+  // handled here. Both return false when it is the browser's turn.
+  const undoBlockChange = (el: HTMLElement): boolean => {
+    const last = blockChangesRef.current.at(-1);
+    if (!last || last.after !== el.innerHTML) {
+      return false;
+    }
+    if (last.revisits > 0) {
+      last.revisits -= 1; // e.g. a letter typed and deleted: the browser undoes that
+      return false;
+    }
+    blockChangesRef.current.pop();
+    const redo = captureStructure(el);
+    last.undo();
+    undoneChangesRef.current.push({ before: el.innerHTML, redo, change: last });
+    return true;
+  };
+
+  const redoBlockChange = (el: HTMLElement): boolean => {
+    const last = undoneChangesRef.current.at(-1);
+    if (!last || last.before !== el.innerHTML) {
+      return false;
+    }
+    undoneChangesRef.current.pop();
+    last.redo();
+    blockChangesRef.current.push(last.change);
+    return true;
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const el = editorRef.current;
     if (!el) {
       return;
     }
-    // The browser's undo only knows its own edits, so block changes are undone here.
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
-      const last = blockChangesRef.current.at(-1);
-      if (last && last.after === el.innerHTML && last.revisits > 0) {
-        last.revisits -= 1; // e.g. a letter typed and deleted: the browser undoes that
-      } else if (last && last.after === el.innerHTML) {
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y')) {
+      const handled = key === 'y' || event.shiftKey ? redoBlockChange(el) : undoBlockChange(el);
+      if (handled) {
         event.preventDefault();
-        blockChangesRef.current.pop();
-        last.undo();
         emitChange();
         syncActiveMarks();
       }

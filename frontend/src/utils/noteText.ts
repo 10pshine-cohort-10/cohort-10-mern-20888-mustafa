@@ -43,24 +43,45 @@ export function noteHtmlToText(html: string): string {
       const indent = '  '.repeat(depth);
       let prefix = indent + (list.tagName === 'OL' ? `${index + 1}. ` : '- ');
       let text = '';
-      const flush = (): void => {
-        const own = text.replace(/\s+/g, ' ').trim();
-        // only the first line of an item gets the marker; text after a nested list continues it
-        if (own || !prefix.endsWith('  ')) {
-          lines.push(prefix + own);
-        }
+      // only the first line of an item gets the marker, the rest are indented under it
+      const pushLine = (line: string): void => {
+        lines.push(prefix + line);
         prefix = `${indent}  `;
+      };
+      const flush = (): void => {
+        text
+          .split('\n')
+          .map((line) => line.replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .forEach(pushLine);
         text = '';
       };
-      for (const child of Array.from(item.childNodes)) {
-        if (isList(child)) {
-          flush();
-          pushList(child, depth + 1);
-        } else {
-          text += inlineText(child);
+      const pushContent = (node: Node): void => {
+        for (const child of Array.from(node.childNodes)) {
+          if (isList(child)) {
+            flush();
+            if (!prefix.endsWith('  ')) {
+              pushLine(''); // an item without text of its own still gets its marker
+            }
+            pushList(child, depth + 1);
+          } else if (child instanceof HTMLElement && BLOCK_TAGS.has(child.tagName)) {
+            flush();
+            if (child.tagName === 'PRE') {
+              codeText(child).replace(/\n$/, '').split('\n').forEach(pushLine);
+            } else {
+              pushContent(child);
+              flush();
+            }
+          } else {
+            text += inlineText(child);
+          }
         }
-      }
+      };
+      pushContent(item);
       flush();
+      if (!prefix.endsWith('  ')) {
+        pushLine('');
+      }
     });
   };
 
@@ -112,7 +133,6 @@ export function noteHtmlToText(html: string): string {
   return lines
     .map((line) => line.trimEnd())
     .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+|\n+$/g, '');
 }
 

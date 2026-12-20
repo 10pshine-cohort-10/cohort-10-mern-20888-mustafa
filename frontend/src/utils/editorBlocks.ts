@@ -47,31 +47,44 @@ function wrapLooseText(parent: HTMLElement): boolean {
   return changed;
 }
 
+/** Remembers a selection endpoint by the nodes around it, so it survives moving them. */
+function trackPoint(node: Node, offset: number): () => [Node, number] {
+  if (node instanceof Text) {
+    return () => [node, offset];
+  }
+  const after = Array.from(node.childNodes).slice(offset);
+  return () => {
+    const next = after.find((child) => child.parentNode && node.contains(child));
+    return next?.parentNode
+      ? [next.parentNode, Array.from(next.parentNode.childNodes).indexOf(next)]
+      : [node, node.childNodes.length];
+  };
+}
+
 /** Wraps loose text in the whole note; moving nodes resets the selection, so it is put back. */
 function wrapAllLooseText(editor: HTMLElement): void {
   const selection = document.getSelection();
-  const { anchorNode, anchorOffset = 0, focusNode, focusOffset = 0 } = selection ?? {};
+  const {
+    anchorNode = null,
+    anchorOffset = 0,
+    focusNode = null,
+    focusOffset = 0,
+  } = selection ?? {};
+  const points =
+    editor.contains(anchorNode) && editor.contains(focusNode) && anchorNode && focusNode
+      ? [trackPoint(anchorNode, anchorOffset), trackPoint(focusNode, focusOffset)]
+      : null;
   let changed = wrapLooseText(editor);
   editor.querySelectorAll('blockquote').forEach((quote) => {
     if (Array.from(quote.children).some(isBlock)) {
       changed = wrapLooseText(quote) || changed;
     }
   });
-  if (
-    changed &&
-    anchorNode &&
-    focusNode &&
-    anchorNode !== editor &&
-    focusNode !== editor &&
-    editor.contains(anchorNode) &&
-    editor.contains(focusNode)
-  ) {
-    selection?.setBaseAndExtent(
-      anchorNode,
-      clampOffset(anchorNode, anchorOffset),
-      focusNode,
-      clampOffset(focusNode, focusOffset),
-    );
+  if (changed && points) {
+    const [anchor, focus] = points.map((point) => point());
+    if (editor.contains(anchor[0]) && editor.contains(focus[0])) {
+      selection?.setBaseAndExtent(...anchor, ...focus);
+    }
   }
 }
 
@@ -217,6 +230,18 @@ function tidy(node: Node | null): void {
   }
 }
 
+/** Moves the items of same-type lists directly after `list` into it. */
+function absorbNextLists(list: HTMLElement): void {
+  for (
+    let next = list.nextElementSibling;
+    list.isConnected && next?.tagName === list.tagName;
+    next = list.nextElementSibling
+  ) {
+    list.append(...Array.from(next.childNodes));
+    next.remove();
+  }
+}
+
 /** Turns one line into `type`, splitting the list or quote it was part of. */
 function convertLine(editor: HTMLElement, line: HTMLElement, type: string): HTMLElement {
   const next = document.createElement(type === 'ul' || type === 'ol' ? 'li' : type);
@@ -226,27 +251,28 @@ function convertLine(editor: HTMLElement, line: HTMLElement, type: string): HTML
     block.append(next);
   }
 
+  // Lists nested under an item follow it and keep their type; text after them
+  // becomes an item of its own, so nothing changes order.
+  const following: HTMLElement[] = [];
   if (line.tagName === 'LI') {
-    // items nested under this one move up a level and follow it; text after them
-    // becomes an item of its own so nothing changes order
     const children = Array.from(line.childNodes);
     const firstList = children.findIndex(isList);
-    const following: Node[] = [];
     let rest: HTMLElement | null = null;
     for (const node of firstList < 0 ? [] : children.slice(firstList)) {
       if (isList(node)) {
-        following.push(...Array.from(node.childNodes));
         node.remove();
+        following.push(node);
         rest = null;
       } else if (rest) {
         rest.append(node);
       } else if (!isBlank(node)) {
         rest = document.createElement('li');
         rest.append(node);
-        following.push(rest);
+        const list = document.createElement(lineType(line));
+        list.append(rest);
+        following.push(list);
       }
     }
-    line.after(...following);
   }
 
   let top = line;
@@ -261,12 +287,25 @@ function convertLine(editor: HTMLElement, line: HTMLElement, type: string): HTML
     rest.setEndAfter(top);
     const tail = rest.extractContents();
     const tailNodes = Array.from(tail.childNodes);
-    top.after(block, tail);
+    top.after(block, ...following, tail);
     tailNodes.forEach(tidy);
+    following.forEach(absorbNextLists);
   }
 
+  // an imported item can hold several paragraphs; a line break keeps them apart
+  let needsBreak = false;
   for (const child of Array.from(line.childNodes)) {
+    if (isBlock(child) && next.hasChildNodes()) {
+      needsBreak = true;
+    }
+    if (isBlank(child) && (needsBreak || isBlock(child.nextSibling ?? document))) {
+      continue; // whitespace or an empty block between them
+    }
+    if (needsBreak) {
+      next.append(document.createElement('br'));
+    }
     next.append(...(isBlock(child) ? Array.from(child.childNodes) : [child]));
+    needsBreak = isBlock(child);
   }
   if (!next.hasChildNodes()) {
     next.append(document.createElement('br'));
