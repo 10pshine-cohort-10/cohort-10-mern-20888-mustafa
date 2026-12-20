@@ -59,28 +59,42 @@ describe('NoteHistoryDialog', () => {
   });
 
   it('shows what changed and restores the chosen version', async () => {
-    const versions = [
-      { id: 'v2', title: 'Plan', content: '<p>newer text</p>', savedAt: '2026-12-20T10:00:00Z' },
-      { id: 'v1', title: 'First', content: '<p>old text</p>', savedAt: '2026-12-19T10:00:00Z' },
-    ];
-    mockList.mockResolvedValue(versions);
-    render(<NoteHistoryDialog {...props} />);
+    try {
+      const versions = [
+        { id: 'v2', title: 'Plan', content: '<p>newer text</p>', savedAt: '2026-12-20T10:00:00Z' },
+        { id: 'v1', title: 'First', content: '<p>old text</p>', savedAt: '2026-12-19T10:00:00Z' },
+      ];
+      mockList.mockResolvedValue(versions);
+      render(<NoteHistoryDialog {...props} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /First/ }));
-    expect(screen.getByRole('region', { name: 'Changes' }).innerHTML).toContain('<del>old</del>');
-    fireEvent.click(screen.getByRole('button', { name: 'Restore this version' }));
-    expect(props.onRestore).toHaveBeenCalledWith(versions[1]);
+      fireEvent.click(await screen.findByRole('button', { name: /First/ }));
+      expect(screen.getByRole('region', { name: 'Changes' }).innerHTML).toContain('<del>old</del>');
+      fireEvent.click(screen.getByRole('button', { name: 'Restore this version' }));
+      expect(props.onRestore).toHaveBeenCalledWith(versions[1]);
+    } catch (error: unknown) {
+      throw new Error('Restore version test failed', { cause: error });
+    }
   });
 
   it('explains an empty history', async () => {
-    mockList.mockResolvedValue([]);
-    render(<NoteHistoryDialog {...props} />);
-    expect(await screen.findByText(/No earlier versions yet/)).toBeTruthy();
+    try {
+      mockList.mockResolvedValue([]);
+      render(<NoteHistoryDialog {...props} />);
+      expect(await screen.findByText(/No earlier versions yet/)).toBeTruthy();
+    } catch (error: unknown) {
+      throw new Error('Empty history test failed', { cause: error });
+    }
   });
 
   it('shows an error when loading fails', async () => {
-    mockList.mockRejectedValue(new Error('offline'));
-    render(<NoteHistoryDialog {...props} />);
-    expect((await screen.findByRole('alert')).textContent).toContain('Unable to load the history');
+    try {
+      mockList.mockRejectedValue(new Error('offline'));
+      render(<NoteHistoryDialog {...props} />);
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'Unable to load the history',
+      );
+    } catch (error: unknown) {
+      throw new Error('History error test failed', { cause: error });
+    }
   });
 });

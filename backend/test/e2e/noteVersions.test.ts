@@ -1,8 +1,8 @@
 import { expect } from 'chai';
-import sinon from 'sinon';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { MAX_VERSIONS_PER_NOTE, NoteVersion } from '../../src/models/NoteVersion';
+import { Note } from '../../src/models/Note';
+import { MAX_VERSIONS_PER_NOTE } from '../../src/models/NoteVersion';
 import { signupAndLogin } from '../helpers';
 
 interface NoteBody {
@@ -13,9 +13,16 @@ interface VersionsBody {
 }
 
 async function createNote(cookie: string, title: string, content: string): Promise<NoteBody> {
-  const res = await request(app).post('/api/notes').set('Cookie', cookie).send({ title, content });
-  expect(res.status).to.equal(201);
-  return res.body as NoteBody;
+  try {
+    const res = await request(app)
+      .post('/api/notes')
+      .set('Cookie', cookie)
+      .send({ title, content });
+    expect(res.status).to.equal(201);
+    return res.body as NoteBody;
+  } catch (error: unknown) {
+    throw new Error(`Creating note "${title}" failed`, { cause: error });
+  }
 }
 
 describe('E2E: note version history', () => {
@@ -51,7 +58,7 @@ describe('E2E: note version history', () => {
     }
   });
 
-  it('hides history from other users and deletes it with the note', async () => {
+  it('hides history from other users, normal note responses and deleted notes', async () => {
     try {
       const owner = await signupAndLogin('ver_a', 'ver_a@scratch.test');
       const other = await signupAndLogin('ver_b', 'ver_b@scratch.test');
@@ -65,15 +72,23 @@ describe('E2E: note version history', () => {
       const badId = await request(app).get('/api/notes/nope/versions').set('Cookie', owner.cookie);
       expect(badId.status).to.equal(400);
 
-      expect(await NoteVersion.countDocuments({ noteId: note.id })).to.equal(1);
+      const own = await request(app).get(url).set('Cookie', owner.cookie);
+      expect((own.body as NoteBody).data.note).to.have.all.keys(
+        'id',
+        'title',
+        'content',
+        'createdAt',
+        'updatedAt',
+      );
       await request(app).delete(url).set('Cookie', owner.cookie);
-      expect(await NoteVersion.countDocuments({ noteId: note.id })).to.equal(0);
+      const gone = await request(app).get(`${url}/versions`).set('Cookie', owner.cookie);
+      expect(gone.status).to.equal(404);
     } catch (error: unknown) {
       throw new Error('Version isolation test failed', { cause: error });
     }
   });
 
-  it('keeps only the newest versions and never fails a save over history', async () => {
+  it('keeps only the newest versions', async () => {
     try {
       const { cookie } = await signupAndLogin('ver_cap', 'ver_cap@scratch.test');
       const { note } = (await createNote(cookie, 'Cap', 'v0')).data;
@@ -84,17 +99,35 @@ describe('E2E: note version history', () => {
           .set('Cookie', cookie)
           .send({ content: `v${i}` });
       }
-      const res = await request(app).get(`${url}/versions`).set('Cookie', cookie);
-      const { versions } = (res.body as VersionsBody).data;
-      expect(versions).to.have.length(MAX_VERSIONS_PER_NOTE);
-      expect(versions[0]?.content).to.equal(`v${MAX_VERSIONS_PER_NOTE + 1}`);
-      expect(await NoteVersion.countDocuments({ noteId: note.id })).to.equal(MAX_VERSIONS_PER_NOTE);
-
-      sinon.stub(NoteVersion, 'create').rejects(new Error('history is down'));
-      const save = await request(app).patch(url).set('Cookie', cookie).send({ content: 'still' });
-      expect(save.status).to.equal(200);
+      const stored = await Note.findById(note.id).select('+history').lean();
+      expect(stored?.history).to.have.length(MAX_VERSIONS_PER_NOTE);
+      expect(stored?.history?.[0]?.content).to.equal(`v${MAX_VERSIONS_PER_NOTE + 1}`);
     } catch (error: unknown) {
       throw new Error('Version limit test failed', { cause: error });
+    }
+  });
+
+  it('keeps every version when saves happen at the same time, and text with $ as typed', async () => {
+    try {
+      const { cookie } = await signupAndLogin('ver_race', 'ver_race@scratch.test');
+      const { note } = (await createNote(cookie, 'Race', '$title')).data;
+      const url = `/api/notes/${note.id}`;
+      const texts = ['$content', '$$ROOT', 'c', 'd', 'e'];
+      const saves = await Promise.all(
+        texts.map((content) => request(app).patch(url).set('Cookie', cookie).send({ content })),
+      );
+      expect(saves.map((save) => save.status)).to.deep.equal(texts.map(() => 200));
+
+      const now = (await request(app).get(url).set('Cookie', cookie)).body as NoteBody;
+      const res = await request(app).get(`${url}/versions`).set('Cookie', cookie);
+      const { versions } = (res.body as VersionsBody).data;
+      expect([...versions.map((v) => v.content), now.data.note.content]).to.have.members([
+        '$title',
+        ...texts,
+      ]);
+      expect(versions.at(-1)?.content).to.equal('$title');
+    } catch (error: unknown) {
+      throw new Error('Simultaneous saves test failed', { cause: error });
     }
   });
 });

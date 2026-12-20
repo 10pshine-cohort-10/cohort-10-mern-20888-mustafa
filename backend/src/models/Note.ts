@@ -1,9 +1,12 @@
 import { Schema, Types, model } from 'mongoose';
+import { noteVersionSchema, type INoteVersion } from './NoteVersion';
 
 export interface INote {
   userId: Types.ObjectId;
   title: string;
   content: string;
+  /** Earlier versions, newest first. Only loaded with `.select('+history')`. */
+  history?: INoteVersion[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,6 +30,12 @@ const noteSchema = new Schema<INote>(
       type: String,
       default: '',
       maxlength: 50_000,
+    },
+    // Kept inside the note, so saving, trimming and deleting history are always
+    // one step with the note itself and nothing can be left behind.
+    history: {
+      type: [noteVersionSchema],
+      select: false,
     },
   },
   { timestamps: true },
