@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type InputEvent,
   type KeyboardEvent,
   type ReactElement,
 } from 'react';
@@ -12,10 +13,12 @@ import {
   currentBlockType,
   formatsInSelection,
   isBlockFormat,
+  styleFormats,
   toggleBlocks,
   withLineSelected,
   type BlockType,
   type ClearableFormat,
+  type InlineFormat,
 } from '../utils/editorBlocks';
 import { ClearFormatMenu } from './ClearFormatMenu';
 
@@ -124,6 +127,13 @@ function sanitizeInitialHtml(rawHtml: string): string {
   return doc.body.innerHTML;
 }
 
+const FORMAT_TAGS: Record<InlineFormat, string> = {
+  bold: 'b',
+  italic: 'i',
+  underline: 'u',
+  strikeThrough: 's',
+};
+
 function normalizeEditorHtml(rawHtml: string, textContent: string): string {
   if (textContent.trim().length === 0) {
     return '';
@@ -150,16 +160,8 @@ function normalizeEditorHtml(rawHtml: string, textContent: string): string {
   // Chromium sometimes stores formatting as a style, which the backend removes;
   // keep it as a tag instead.
   for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>('[style]'))) {
-    const { fontWeight, fontStyle, textDecoration, textDecorationLine } = el.style;
-    const decoration = `${textDecoration} ${textDecorationLine}`;
-    const tags = [
-      fontWeight === 'bold' || Number(fontWeight) >= 600 ? 'b' : '',
-      fontStyle === 'italic' ? 'i' : '',
-      decoration.includes('underline') ? 'u' : '',
-      decoration.includes('line-through') ? 's' : '',
-    ].filter(Boolean);
-    for (const tag of tags) {
-      const wrapper = doc.createElement(tag);
+    for (const format of styleFormats(el)) {
+      const wrapper = doc.createElement(FORMAT_TAGS[format]);
       wrapper.append(...Array.from(el.childNodes));
       el.append(wrapper);
     }
@@ -232,6 +234,8 @@ function liftBlocksOutOfParagraphs(root: HTMLElement): void {
 
 interface BlockChange {
   after: string;
+  /** Later browser edits that led back to the same HTML and must be undone first. */
+  revisits: number;
   undo: () => void;
 }
 
@@ -306,6 +310,15 @@ export function RichTextEditor({
     onChange(normalizeEditorHtml(el.innerHTML, el.textContent ?? ''));
   };
 
+  const handleInput = (event: InputEvent<HTMLDivElement>): void => {
+    emitChange();
+    const last = blockChangesRef.current.at(-1);
+    const { inputType } = event.nativeEvent;
+    if (last && inputType !== 'historyUndo' && last.after === editorRef.current?.innerHTML) {
+      last.revisits += 1;
+    }
+  };
+
   const runCommand = (command: string): void => {
     if (disabled) {
       return;
@@ -328,7 +341,7 @@ export function RichTextEditor({
     const undo = captureStructure(el);
     change(el);
     emitChange();
-    blockChangesRef.current.push({ after: el.innerHTML, undo });
+    blockChangesRef.current.push({ after: el.innerHTML, revisits: 0, undo });
     syncActiveMarks();
   };
 
@@ -373,7 +386,9 @@ export function RichTextEditor({
     // The browser's undo only knows its own edits, so block changes are undone here.
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
       const last = blockChangesRef.current.at(-1);
-      if (last && last.after === el.innerHTML) {
+      if (last && last.after === el.innerHTML && last.revisits > 0) {
+        last.revisits -= 1; // e.g. a letter typed and deleted: the browser undoes that
+      } else if (last && last.after === el.innerHTML) {
         event.preventDefault();
         blockChangesRef.current.pop();
         last.undo();
@@ -542,7 +557,7 @@ export function RichTextEditor({
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
         data-placeholder="Write your thoughts here..."
-        onInput={emitChange}
+        onInput={handleInput}
         onKeyDown={handleKeyDown}
         onKeyUp={syncActiveMarks}
         onMouseUp={syncActiveMarks}

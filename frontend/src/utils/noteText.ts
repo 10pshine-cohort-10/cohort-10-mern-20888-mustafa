@@ -40,17 +40,38 @@ export function noteHtmlToText(html: string): string {
   // each item gets its own line; nested lists are indented two spaces per level
   const pushList = (list: HTMLElement, depth: number): void => {
     Array.from(list.children).forEach((item, index) => {
-      const marker = list.tagName === 'OL' ? `${index + 1}. ` : '- ';
-      const nested = Array.from(item.childNodes).filter(isList);
-      const own = Array.from(item.childNodes)
-        .filter((child) => !isList(child))
-        .map(inlineText)
-        .join('')
-        .replace(/\s+/g, ' ')
-        .trim();
-      lines.push('  '.repeat(depth) + marker + own);
-      nested.forEach((child) => pushList(child, depth + 1));
+      const indent = '  '.repeat(depth);
+      let prefix = indent + (list.tagName === 'OL' ? `${index + 1}. ` : '- ');
+      let text = '';
+      const flush = (): void => {
+        const own = text.replace(/\s+/g, ' ').trim();
+        // only the first line of an item gets the marker; text after a nested list continues it
+        if (own || !prefix.endsWith('  ')) {
+          lines.push(prefix + own);
+        }
+        prefix = `${indent}  `;
+        text = '';
+      };
+      for (const child of Array.from(item.childNodes)) {
+        if (isList(child)) {
+          flush();
+          pushList(child, depth + 1);
+        } else {
+          text += inlineText(child);
+        }
+      }
+      flush();
     });
+  };
+
+  // code keeps its own line breaks and indentation
+  const codeText = (node: Node): string => {
+    if (node instanceof HTMLBRElement) {
+      return '\n';
+    }
+    return node.nodeType === Node.TEXT_NODE
+      ? (node.textContent ?? '')
+      : Array.from(node.childNodes).map(codeText).join('');
   };
 
   const walk = (node: Node): void => {
@@ -79,8 +100,7 @@ export function noteHtmlToText(html: string): string {
       } else if (el.tagName === 'UL' || el.tagName === 'OL') {
         pushList(el, 0);
       } else if (el.tagName === 'PRE') {
-        // code keeps its own line breaks and indentation
-        lines.push(...(el.textContent ?? '').replace(/\n$/, '').split('\n'));
+        lines.push(...codeText(el).replace(/\n$/, '').split('\n'));
       } else {
         pushText(inlineText(el));
       }

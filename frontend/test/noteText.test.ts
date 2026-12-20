@@ -23,6 +23,13 @@ describe('noteHtmlToText', () => {
     expect(noteHtmlToText('<pre>one\n  two</pre><p>after   text</p>')).toBe(
       'one\n  two\nafter text',
     );
+    expect(noteHtmlToText('<pre>one<br>  two</pre>')).toBe('one\n  two');
+  });
+
+  it('keeps text after a nested list after it', () => {
+    expect(noteHtmlToText('<ul><li>before<ul><li>child</li></ul>after</li></ul>')).toBe(
+      '- before\n  - child\n  after',
+    );
   });
 
   it('prefixes only the quoted lines with "> "', () => {

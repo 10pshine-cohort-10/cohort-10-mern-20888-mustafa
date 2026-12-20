@@ -6,7 +6,7 @@ Base URL in development: `http://localhost:5001`. All bodies are JSON.
 
 - **Auth:** logging in sets an HttpOnly cookie named `cohort_token` (JWT, valid for 1 hour). Browsers send it automatically; with `fetch`, use `credentials: 'include'`. Endpoints marked **Auth** return `401` without a valid cookie.
 - **Success:** `{ "status": "success", "data": { ... } }`, or `{ "status": "success", "message": "..." }` when there is no data.
-- **Errors:** `{ "status": "error", "message": "..." }`. Validation errors list every problem in `message`.
+- **Errors:** `{ "status": "error", "message": "..." }`. Validation errors list every problem in `message`, except on login, which always answers `Enter your email and password`.
 - **Ownership:** notes belong to the user who created them. Another user's note id returns `404`, the same as a missing note.
 
 Common errors:
@@ -59,11 +59,11 @@ Common errors:
 
 Creates an account. It does not log in; call `/api/auth/login` next.
 
-| Field      | Rules                                                                                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `username` | 3 to 30 characters: letters, numbers, `_`                                                                                                                                                    |
-| `email`    | Valid email (stored lowercase)                                                                                                                                                               |
-| `password` | 10 to 128 characters with a lowercase letter, an uppercase letter, a number and a symbol; must not contain the username, or the part of the email before `@` when that part is 3+ characters |
+| Field      | Rules                                                                                                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `username` | 3 to 30 characters: letters, numbers, `_`                                                                                                                                                                                          |
+| `email`    | Valid email (stored lowercase)                                                                                                                                                                                                     |
+| `password` | 10 to 128 characters with a lowercase letter, an uppercase letter, a number and a symbol; must not contain the username, or the part of the email before `@` when that part is 3+ characters (both checks ignore upper/lower case) |
 
 - `201` `{ "data": { "user": User } }`
 - `409` an account with that email or username already exists
@@ -141,7 +141,9 @@ All of the user's notes, most recently updated first.
 
 `200` `{ "data": { "exportedAt": "2026-12-18T09:00:00.000Z", "notes": [ExportedNote] } }`
 
-`ExportedNote` is `{ "title", "content", "createdAt", "updatedAt" }`. It has no `id`, so the file can be imported into any account.
+`ExportedNote` is `{ "title", "content", "createdAt", "updatedAt" }`. It has no `id`, so the notes can be imported into any account.
+
+The response can't be sent to the import endpoint as it is: take `data.notes`, keep only `title` and `content` of each note, and send them in batches of up to 100. The dashboard does this for you.
 
 ### `POST /api/notes/import`
 

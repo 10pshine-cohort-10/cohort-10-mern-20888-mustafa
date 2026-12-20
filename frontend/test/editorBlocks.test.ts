@@ -112,4 +112,63 @@ describe('clear menu', () => {
     clearBlocks(editor, 'all');
     expect(editor.innerHTML).toBe('<p>a</p><p>b</p>');
   });
+
+  it('keeps a heading when only the quote around it is removed, and the other way round', () => {
+    setup('<blockquote><h2>a</h2></blockquote>');
+    select('a');
+    expect(formatsInSelection(editor)).toEqual(['h2', 'blockquote']);
+    clearBlocks(editor, 'blockquote');
+    expect(editor.innerHTML).toBe('<h2>a</h2>');
+    setup('<blockquote><h2>a</h2></blockquote>');
+    select('a');
+    clearBlocks(editor, 'h2');
+    expect(editor.innerHTML).toBe('<blockquote>a</blockquote>');
+  });
+
+  it('finds bold that was pasted as a style', () => {
+    setup('<p><span style="font-weight:700">a</span></p>');
+    select('a');
+    expect(formatsInSelection(editor)).toEqual(['bold']);
+  });
+
+  it('keeps the whole note selected when the selection is on the editor itself', () => {
+    setup('<h2>a</h2><p><b>b</b></p>');
+    document.getSelection()?.setBaseAndExtent(editor, 0, editor, 2);
+    clearBlocks(editor, 'all');
+    expect(editor.innerHTML).toBe('<p>a</p><p><b>b</b></p>');
+    expect(document.getSelection()?.toString()).toBe('ab');
+  });
+});
+
+describe('lines inside other lines', () => {
+  const NESTED = '<ul><li>a<ul><li><b>b</b></li></ul>c</li></ul>';
+
+  it('changes the nested item the caret is in, not its parent', () => {
+    setup(NESTED);
+    select('b');
+    toggleBlocks(editor, 'h2');
+    expect(editor.querySelector('h2')?.innerHTML).toBe('<b>b</b>');
+    expect(editor.textContent).toBe('abc');
+  });
+
+  it('keeps the order of the text when the parent item is changed', () => {
+    setup(NESTED);
+    select('a');
+    toggleBlocks(editor, 'ul');
+    expect(editor.innerHTML).toBe('<p>a</p><ul><li><b>b</b></li><li>c</li></ul>');
+  });
+
+  it('does not count formatting of a nested item for its parent', () => {
+    setup(NESTED);
+    select('a');
+    expect(formatsInSelection(editor)).toEqual(['ul']);
+  });
+
+  it('keeps the caret when loose text in a quote gets its own paragraph', () => {
+    setup('<blockquote><p>first</p>second</blockquote>');
+    select('second');
+    expect(formatsInSelection(editor)).toEqual(['blockquote']);
+    expect(document.getSelection()?.anchorNode?.textContent).toBe('second');
+    expect(document.getSelection()?.anchorOffset).toBe(1);
+  });
 });

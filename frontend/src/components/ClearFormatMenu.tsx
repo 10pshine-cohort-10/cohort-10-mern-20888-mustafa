@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { ClearableFormat } from '../utils/editorBlocks';
 
@@ -26,8 +33,22 @@ interface ClearFormatMenuProps {
 
 interface OpenMenu {
   formats: ClearableFormat[];
-  top: number;
-  right: number;
+  position: CSSProperties;
+}
+
+const GAP = 6;
+const EDGE = 8;
+
+/** Below the button, or above it when there is clearly more room there; never off-screen. */
+function placeMenu(button: HTMLElement): CSSProperties {
+  const box = button.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const below = clientHeight - box.bottom - GAP - EDGE;
+  const above = box.top - GAP - EDGE;
+  const right = Math.max(EDGE, clientWidth - box.right);
+  return below < 240 && above > below
+    ? { right, bottom: clientHeight - box.top + GAP, maxHeight: above }
+    : { right, top: box.bottom + GAP, maxHeight: below };
 }
 
 /** "Clear" button whose menu lists only the formatting found in the selection. */
@@ -46,6 +67,11 @@ export function ClearFormatMenu({
       return;
     }
     const close = (): void => setMenu(null);
+    const closeOnScroll = (event: Event): void => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        close();
+      }
+    };
     const closeOutside = (event: PointerEvent): void => {
       const target = event.target as Node;
       if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) {
@@ -63,12 +89,12 @@ export function ClearFormatMenu({
     };
     document.addEventListener('keydown', closeOnEscape);
     document.addEventListener('pointerdown', closeOutside);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', closeOnScroll, true);
     window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('keydown', closeOnEscape);
       document.removeEventListener('pointerdown', closeOutside);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', closeOnScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [isOpen]);
@@ -79,12 +105,7 @@ export function ClearFormatMenu({
       setMenu(null);
       return;
     }
-    const box = button.getBoundingClientRect();
-    setMenu({
-      formats: getFormats(),
-      top: box.bottom + 6,
-      right: Math.max(8, document.documentElement.clientWidth - box.right),
-    });
+    setMenu({ formats: getFormats(), position: placeMenu(button) });
     if (byKeyboard) {
       requestAnimationFrame(() => menuRef.current?.querySelector('button')?.focus());
     }
@@ -135,7 +156,7 @@ export function ClearFormatMenu({
             role="menu"
             aria-label="Remove formatting"
             tabIndex={-1}
-            style={{ top: menu.top, right: menu.right }}
+            style={menu.position}
             onMouseDown={(e) => e.preventDefault()}
             onKeyDown={handleMenuKeys}
           >
