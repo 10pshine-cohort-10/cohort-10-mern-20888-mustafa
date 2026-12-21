@@ -147,7 +147,7 @@ Backend tests run against a separate database, `mongodb://127.0.0.1:27018/cohort
 
 ```bash
 (cd backend && npm test)     # 35 tests
-(cd frontend && npm test)    # 53 tests
+(cd frontend && npm test)    # 55 tests
 ```
 
 ## Code quality

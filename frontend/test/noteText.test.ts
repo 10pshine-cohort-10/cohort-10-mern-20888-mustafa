@@ -39,6 +39,10 @@ describe('noteHtmlToText', () => {
   });
 
   it('keeps blank lines inside code blocks', () => {
+    const many = '\n'.repeat(40_000);
+    const started = Date.now();
+    expect(noteHtmlToText(`<pre>${many}a${many}b${many}</pre>`)).toBe(`a${many}b`);
+    expect(Date.now() - started).toBeLessThan(500);
     expect(noteHtmlToText('<pre>one\n\n\n  two</pre>')).toBe('one\n\n\n  two');
   });
 

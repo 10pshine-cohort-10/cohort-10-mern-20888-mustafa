@@ -130,10 +130,13 @@ export function noteHtmlToText(html: string): string {
   };
 
   walk(body);
-  return lines
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .replace(/^\n+|\n+$/g, '');
+  const text = lines.map((line) => line.trimEnd()).join('\n');
+  // trim blank lines at both ends only; a regex here is slow on long runs of newlines
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === '\n') start += 1;
+  while (end > start && text[end - 1] === '\n') end -= 1;
+  return text.slice(start, end);
 }
 
 /** A readable .txt version of an export: each note's title, dates and text. */

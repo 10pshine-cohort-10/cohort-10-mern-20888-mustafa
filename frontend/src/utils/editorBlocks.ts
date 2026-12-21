@@ -112,7 +112,8 @@ function ownNodes(line: HTMLElement): ChildNode[] {
 
 function lineType(line: HTMLElement): string {
   if (line.tagName === 'LI') {
-    return line.parentElement?.tagName.toLowerCase() ?? 'ul';
+    // an item without a list around it (possible in imported notes) counts as a bullet
+    return isList(line.parentElement) ? line.parentElement.tagName.toLowerCase() : 'ul';
   }
   return line.closest('blockquote') ? 'blockquote' : line.tagName.toLowerCase();
 }
@@ -281,6 +282,8 @@ function convertLine(editor: HTMLElement, line: HTMLElement, type: string): HTML
   }
   if (top === line) {
     line.before(block);
+    block.after(...following);
+    following.forEach(absorbNextLists);
   } else {
     const rest = document.createRange();
     rest.setStartAfter(line);
@@ -298,7 +301,9 @@ function convertLine(editor: HTMLElement, line: HTMLElement, type: string): HTML
     if (isBlock(child) && next.hasChildNodes()) {
       needsBreak = true;
     }
-    if (isBlank(child) && (needsBreak || isBlock(child.nextSibling ?? document))) {
+    const hasBreak =
+      child.nodeName === 'BR' || (child instanceof Element && child.querySelector('br'));
+    if (isBlank(child) && !hasBreak && (needsBreak || isBlock(child.nextSibling ?? document))) {
       continue; // whitespace or an empty block between them
     }
     if (needsBreak) {

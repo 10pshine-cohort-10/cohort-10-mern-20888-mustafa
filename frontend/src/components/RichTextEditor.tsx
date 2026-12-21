@@ -234,6 +234,8 @@ function liftBlocksOutOfParagraphs(root: HTMLElement): void {
 
 interface UndoneBlockChange {
   before: string;
+  /** Browser undos that led back to the same HTML; their redos come first. */
+  revisits: number;
   redo: () => void;
   change: BlockChange;
 }
@@ -325,6 +327,10 @@ export function RichTextEditor({
     if (inputType !== 'historyUndo' && inputType !== 'historyRedo') {
       undoneChangesRef.current = []; // a new edit ends redo, as in any editor
     }
+    const undone = undoneChangesRef.current.at(-1);
+    if (undone && inputType === 'historyUndo' && undone.before === editorRef.current?.innerHTML) {
+      undone.revisits += 1;
+    }
     if (last && inputType !== 'historyUndo' && last.after === editorRef.current?.innerHTML) {
       last.revisits += 1;
     }
@@ -404,13 +410,17 @@ export function RichTextEditor({
     blockChangesRef.current.pop();
     const redo = captureStructure(el);
     last.undo();
-    undoneChangesRef.current.push({ before: el.innerHTML, redo, change: last });
+    undoneChangesRef.current.push({ before: el.innerHTML, revisits: 0, redo, change: last });
     return true;
   };
 
   const redoBlockChange = (el: HTMLElement): boolean => {
     const last = undoneChangesRef.current.at(-1);
     if (!last || last.before !== el.innerHTML) {
+      return false;
+    }
+    if (last.revisits > 0) {
+      last.revisits -= 1; // the browser still has a later text edit to redo
       return false;
     }
     undoneChangesRef.current.pop();
