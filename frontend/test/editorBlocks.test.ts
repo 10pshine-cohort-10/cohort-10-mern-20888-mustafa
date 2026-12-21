@@ -165,6 +165,20 @@ describe('lines inside other lines', () => {
     expect(editor.innerHTML).toBe('<h2>a</h2><ol><li>b</li></ol><ul><li>c</li></ul>');
   });
 
+  it('keeps the items after a top-level item that is changed', () => {
+    setup('<li>a<ol><li>b</li></ol>c</li>');
+    select('a');
+    toggleBlocks(editor, 'h2');
+    expect(editor.innerHTML).toBe('<h2>a</h2><ol><li>b</li></ol><ul><li>c</li></ul>');
+  });
+
+  it('keeps a line break at the start of an item', () => {
+    setup('<ul><li><br>a</li></ul>');
+    select('a');
+    toggleBlocks(editor, 'ul');
+    expect(editor.innerHTML).toBe('<p><br>a</p>');
+  });
+
   it('keeps two paragraphs of one item on separate lines', () => {
     setup('<ul><li><p>a</p><p>b</p></li></ul>');
     select('a');
