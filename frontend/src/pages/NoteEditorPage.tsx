@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { NoteHistoryDialog } from '../components/NoteHistoryDialog';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { useAuth } from '../context/useAuth';
 import { ApiError } from '../services/api';
@@ -12,7 +13,8 @@ import {
   toCanonicalHtml,
   writeDraft,
 } from '../utils/noteDraft';
-import { extractPlainTextPreview } from '../utils/notePreview';
+import type { NoteVersionDto } from '../types/api';
+import { extractPlainTextPreview, formatFullNoteDate } from '../utils/notePreview';
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_CONTENT_LENGTH = 50_000;
@@ -43,6 +45,12 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
   const [seedHtml, setSeedHtml] = useState(startDraft?.content ?? '');
   const [editorKey, setEditorKey] = useState(0);
   const [draftRestored, setDraftRestored] = useState(startDraft !== null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // The text a restored version replaced, so restoring can be undone.
+  const [restored, setRestored] = useState<{
+    savedAt: string;
+    previous: { title: string; content: string };
+  } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -250,15 +258,34 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
     );
   }
 
+  const showInEditor = (next: { title: string; content: string }): void => {
+    setTitle(next.title);
+    setContent(next.content);
+    setSeedHtml(next.content);
+    setEditorKey((prev) => prev + 1);
+    setDraftRestored(false);
+  };
+
   const handleDiscardDraft = (): void => {
     if (draftKey) {
       removeDraft(draftKey);
     }
-    setTitle(initialTitle);
-    setContent(initialHtml);
-    setSeedHtml(initialHtml);
-    setEditorKey((prev) => prev + 1);
-    setDraftRestored(false);
+    showInEditor({ title: initialTitle, content: initialHtml });
+    setRestored(null);
+  };
+
+  // Restoring only fills the editor; nothing is stored until the user saves.
+  const handleRestoreVersion = (version: NoteVersionDto): void => {
+    setRestored({ savedAt: version.savedAt, previous: { title, content } });
+    showInEditor(version);
+    setHistoryOpen(false);
+  };
+
+  const handleUndoRestore = (): void => {
+    if (restored) {
+      showInEditor(restored.previous);
+      setRestored(null);
+    }
   };
 
   const trimmedTitleLength = title.trim().length;
@@ -276,7 +303,28 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         <h1 id="editor-heading" className="sr-only">
           {isEditMode ? 'Edit note' : 'New note'}
         </h1>
+        {isEditMode && (
+          <button
+            type="button"
+            className="editor-back"
+            disabled={isSaving}
+            onClick={() => setHistoryOpen(true)}
+          >
+            <span aria-hidden="true">↺</span>
+            <span>History</span>
+          </button>
+        )}
       </div>
+
+      {historyOpen && noteId && (
+        <NoteHistoryDialog
+          noteId={noteId}
+          current={{ title, content }}
+          onRestore={handleRestoreVersion}
+          onClose={() => setHistoryOpen(false)}
+          onSessionExpired={expireSession}
+        />
+      )}
 
       <div className="card card--taped editor-sheet">
         <form
@@ -297,6 +345,24 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
                 onClick={handleDiscardDraft}
               >
                 Discard
+              </button>
+            </div>
+          )}
+
+          {restored && (
+            <div className="alert-banner alert-banner--success" role="status">
+              <span aria-hidden="true">↺</span>
+              <span>
+                Showing the version from {formatFullNoteDate(restored.savedAt)}. Save changes to
+                keep it.
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={isSaving}
+                onClick={handleUndoRestore}
+              >
+                Undo
               </button>
             </div>
           )}

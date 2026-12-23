@@ -131,9 +131,19 @@ Body: `title` and/or `content` (same rules as create; at least one is required).
 
 `200` `{ "data": { "note": Note } }`, or `404`.
 
+If the title or content changed, the replaced text is kept as a version (see below).
+
+### `GET /api/notes/:id/versions`
+
+Earlier versions of the note, newest first. The latest 20 are kept.
+
+`200` `{ "data": { "versions": [NoteVersion] } }`, or `404`.
+
+`NoteVersion` is `{ "id", "title", "content", "savedAt" }`, where `savedAt` is when that version was saved. To restore one, send its `title` and `content` with `PATCH /api/notes/:id`; the text it replaces becomes a version too.
+
 ### `DELETE /api/notes/:id`
 
-`200` `{ "status": "success", "message": "Note deleted" }`, or `404`.
+`200` `{ "status": "success", "message": "Note deleted" }`, or `404`. The note's versions are deleted too.
 
 ### `GET /api/notes/export`
 

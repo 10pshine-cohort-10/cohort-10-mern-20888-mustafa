@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { logger } from '../config/logger';
 import { getAuthUser, requireAuth } from '../middleware/requireAuth';
 import { Note } from '../models/Note';
+import { MAX_VERSIONS_PER_NOTE } from '../models/NoteVersion';
 import { emitNotesChanged } from '../realtime/socket';
 import {
   createNoteSchema,
@@ -15,7 +16,7 @@ import {
   type NotesSortOption,
 } from '../schemas/notes';
 import { AppError } from '../utils/AppError';
-import { toNoteResponse } from '../utils/sanitize';
+import { sanitizeRichText, toNoteResponse } from '../utils/sanitize';
 
 export const notesRouter = Router();
 
@@ -200,20 +201,74 @@ notesRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+notesRouter.get('/:id/versions', async (req: Request, res: Response): Promise<void> => {
+  const noteId = parseNoteId(req.params.id);
+  const user = getAuthUser(res);
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    const note = await Note.findOne({ _id: noteId, userId: user.id }).select('+history').lean();
+    if (!note) {
+      throw new AppError(404, 'Note not found');
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        versions: (note.history ?? []).map((version) => ({
+          id: version._id.toString(),
+          title: version.title,
+          content: sanitizeRichText(version.content),
+          savedAt: version.savedAt,
+        })),
+      },
+    });
+  } catch (error: unknown) {
+    handleNoteDbError(error);
+  }
+});
+
 notesRouter.patch('/:id', async (req: Request, res: Response): Promise<void> => {
   const noteId = parseNoteId(req.params.id);
   const { title, content } = parseWithSchema(updateNoteSchema, req.body);
   const user = getAuthUser(res);
 
-  const updates: { title?: string; content?: string } = {};
-  if (title !== undefined) updates.title = title;
-  if (content !== undefined) updates.content = content;
+  // $literal keeps text such as "$title" from being read as a field name.
+  const fields: { title?: object; content?: object } = {};
+  if (title !== undefined) fields.title = { $literal: title };
+  if (content !== undefined) fields.content = { $literal: content };
+  const isChanged = {
+    $or: Object.entries(fields).map(([field, value]) => ({ $ne: [`$${field}`, value] })),
+  };
+  const replaced = {
+    _id: new Types.ObjectId(),
+    title: '$title',
+    content: { $ifNull: ['$content', ''] },
+    savedAt: '$updatedAt',
+  };
+  const history = { $ifNull: ['$history', []] };
 
   try {
+    // One atomic update saves the note and keeps the text it replaced, so
+    // simultaneous saves or a delete can't lose, duplicate or orphan a version.
     const note = await Note.findOneAndUpdate(
       { _id: noteId, userId: user.id },
-      { $set: updates },
-      { returnDocument: 'after', runValidators: true },
+      [
+        {
+          $set: {
+            ...fields,
+            updatedAt: new Date(),
+            history: {
+              $cond: [
+                isChanged,
+                { $slice: [{ $concatArrays: [[replaced], history] }, MAX_VERSIONS_PER_NOTE] },
+                history,
+              ],
+            },
+          },
+        },
+      ],
+      { returnDocument: 'after', updatePipeline: true, timestamps: false },
     ).lean();
 
     if (!note) {
