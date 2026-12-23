@@ -131,9 +131,9 @@ export function SignupPage(): ReactElement {
         password,
       });
       if (result.loggedIn) {
-        navigate('/notes', { replace: true });
+        void navigate('/notes', { replace: true });
       } else {
-        navigate('/login', {
+        void navigate('/login', {
           replace: true,
           state: {
             email: normalizedEmail,

@@ -69,7 +69,7 @@ export function ProfilePage(): ReactElement {
     try {
       await logout();
       if (isMountedRef.current) {
-        navigate('/login', { replace: true });
+        void navigate('/login', { replace: true });
       }
     } catch (error: unknown) {
       // logout() keeps the session when the request fails, so stay here and

@@ -56,7 +56,7 @@ export function LoginPage(): ReactElement {
     setIsSubmitting(true);
     try {
       await login({ email: email.trim(), password });
-      navigate(targetPath, { replace: true });
+      void navigate(targetPath, { replace: true });
     } catch (error: unknown) {
       const message =
         error instanceof ApiError ? error.message : 'Unable to log in right now. Please try again.';

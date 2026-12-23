@@ -4,6 +4,24 @@ const DEFAULT_PREVIEW_MAX_LENGTH = 160;
  * Extracts a plain-text preview from sanitized HTML without executing scripts or
  * rendering raw markup.
  */
+// Fallback for environments without DOMParser: drops anything between < and >
+// in one linear pass (a regex like /<[^>]*>/ can backtrack on unclosed tags).
+function stripTags(html: string): string {
+  let out = '';
+  let inTag = false;
+  for (const ch of html) {
+    if (ch === '<') {
+      inTag = true;
+      out += ' ';
+    } else if (ch === '>' && inTag) {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 export function extractPlainTextPreview(
   html: string,
   maxLength = DEFAULT_PREVIEW_MAX_LENGTH,
@@ -22,7 +40,7 @@ export function extractPlainTextPreview(
     });
     text = doc.body.textContent ?? '';
   } else {
-    text = html.replace(/<[^>]*>/g, ' ');
+    text = stripTags(html);
   }
 
   const normalized = text.replace(/\s+/g, ' ').trim();

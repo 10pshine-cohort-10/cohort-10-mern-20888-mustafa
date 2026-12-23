@@ -203,7 +203,7 @@ function NoteEditorContent({ noteId }: { noteId?: string }): ReactElement {
         removeDraftIfUnchanged(draftKey, savedDraft);
       }
       if (isMountedRef.current) {
-        navigate('/notes', { replace: true });
+        void navigate('/notes', { replace: true });
       }
     } catch (error: unknown) {
       if (!isMountedRef.current) {
