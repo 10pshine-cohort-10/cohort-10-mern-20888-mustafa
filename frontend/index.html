@@ -7,25 +7,15 @@
     <script>
       // Keep in sync with resolveInitialTheme in src/utils/theme.ts.
       (function () {
-        var theme = null;
+        // Start light unless the user picked a theme with the toggle.
+        var theme = 'light';
         try {
           var stored = window.localStorage.getItem('cohort_theme');
           if (stored === 'light' || stored === 'dark') {
             theme = stored;
           }
         } catch {
-          theme = null;
-        }
-        if (theme === null) {
-          try {
-            theme =
-              typeof window.matchMedia === 'function' &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light';
-          } catch {
-            theme = 'light';
-          }
+          theme = 'light';
         }
         document.documentElement.setAttribute('data-theme', theme);
       })();

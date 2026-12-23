@@ -66,9 +66,11 @@ export function validatePassword(
   const trimmedEmail = email.trim().toLowerCase();
   const emailName = trimmedEmail.split('@')[0] ?? '';
 
-  const otherFieldsFilled = trimmedUsername.length > 0 && trimmedEmail.length > 0;
+  // Only compare against fields that are filled in: an empty username or email
+  // can't be part of the password, so it shouldn't mark this rule as failed.
   const notEqualToIdentity =
-    otherFieldsFilled && trimmedPassword !== trimmedUsername && trimmedPassword !== trimmedEmail;
+    (trimmedUsername.length === 0 || trimmedPassword !== trimmedUsername) &&
+    (trimmedEmail.length === 0 || trimmedPassword !== trimmedEmail);
   const doesNotContainUsername =
     trimmedUsername.length === 0 || !lowerPassword.includes(trimmedUsername);
   const doesNotContainEmailName = emailName.length < 3 || !lowerPassword.includes(emailName);
